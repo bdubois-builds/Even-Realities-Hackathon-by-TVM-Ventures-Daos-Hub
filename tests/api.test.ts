@@ -17,6 +17,8 @@ interface Harness {
   logs: string[]
   clock: ManualClock
   mock: MockStt
+  service: Service
+  store: FixtureStore
   close: () => void
 }
 
@@ -32,7 +34,7 @@ async function boot(scenario: 'live' | 'nolive'): Promise<Harness> {
   const server = createApp({ cfg, service, hub: new LiveHub(store), stt: mock, mockStt: mock, log: (l) => logs.push(l) })
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
   const port = (server.address() as AddressInfo).port
-  return { base: `http://127.0.0.1:${port}`, logs, clock, mock, close: () => server.close() }
+  return { base: `http://127.0.0.1:${port}`, logs, clock, mock, service, store, close: () => server.close() }
 }
 
 async function session(h: Harness) {
@@ -120,6 +122,39 @@ describe('API (live scenario)', () => {
     const r = await call<{ result: { action: string; card: { title: string } } }>('POST', '/v1/intent', { text: 'what are the odds on the thunder' })
     expect(r.json.result.action).toBe('card')
     expect(r.json.result.card.title).toBe('Thunder vs Pacers')
+  })
+
+  it('a game named without a side opens that game: voice never picks the side', async () => {
+    const { call } = await session(h)
+    type R = { intent: { type: string }; result: { action: string; card?: { title: string }; quote?: { outcomeLabel: string; title: string }; message?: string } }
+    const say = async (text: string) => (await call<R>('POST', '/v1/intent', { text })).json
+    // Both teams, no side: the card of that game, and no quote.
+    const named = await say('help me place a bet on Bucks Raptors')
+    expect(named.intent.type).toBe('bet')
+    expect(named.result).toMatchObject({ action: 'card', card: { title: 'Bucks vs Raptors' } })
+    expect(named.result.quote).toBeUndefined()
+    // Going to another live game by name.
+    expect((await say('switch to the Thunder game')).result).toMatchObject({ action: 'card', card: { title: 'Thunder vs Pacers' } })
+    // A side named: straight to the prefilled PAPER confirm, on that game.
+    expect((await say('bet on the Raptors')).result).toMatchObject({ action: 'confirm', quote: { outcomeLabel: 'Raptors' } })
+    // A game that is not listed: one matching word is not enough to prefill a bet on another market.
+    const absent = await say('help me bet on Juventus Manchester')
+    expect(absent.result.action).not.toBe('confirm')
+    expect(absent.result.quote).toBeUndefined()
+    // A bare "yes" names no market, and nothing is looked up for it.
+    expect((await say('bet ten on yes')).result).toMatchObject({ action: 'none', message: 'Which market?' })
+  })
+
+  it('an LLM-shaped bet with a game but no side opens the game instead of defaulting to the first team', async () => {
+    const svc = h.service
+    const userId = svc.createSession().userId
+    const game = await svc.actOn(userId, { type: 'bet', stake: 10, outcome: null, market: 'bucks raptors' }, {})
+    expect(game).toMatchObject({ action: 'card', card: { title: 'Bucks vs Raptors' } })
+    // A yes/no market keeps its plain reading: no side said means Yes.
+    const yesNo = h.store.all().find((m) => m.kind === 'binary')!
+    const target = await svc.resolveBet({ type: 'bet', stake: 10, outcome: null, market: yesNo.question }, null, null)
+    expect(target?.market.kind).toBe('binary')
+    expect(target?.market.outcomes[target.outcomeIndex]?.label.toLowerCase()).toBe('yes')
   })
 
   it('users may only tighten guardrails', async () => {

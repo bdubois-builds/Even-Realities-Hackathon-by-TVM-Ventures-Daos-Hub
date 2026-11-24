@@ -211,7 +211,7 @@ export abstract class MarketStore {
     if (!terms.length) return []
     const scored: Array<{ m: Market; s: number }> = []
     for (const m of this.markets.values()) {
-      const hay = tokenize([m.eventTitle, m.question, m.group ?? '', ...m.outcomes.map((o) => o.label), ...m.teams.flatMap((t) => [t.name, t.alias, t.abbr])].join(' '))
+      const hay = marketWords(m)
       let s = 0
       for (const t of terms) if (hay.includes(t)) s += t.length >= 3 ? 2 : 1
       if (s === 0) continue
@@ -228,6 +228,11 @@ export abstract class MarketStore {
 
 const STOP = new Set(['the', 'a', 'an', 'of', 'on', 'in', 'to', 'will', 'win', 'wins', 'vs', 'be', 'is', 'are', 'game', 'match', 'odds', 'what', 'chance', 'for', 'by', 'at'])
 const SYN: Record<string, string> = { btc: 'bitcoin', eth: 'ethereum', sol: 'solana', fed: 'fed', okc: 'thunder', niners: '49ers' }
+
+/** Every word a market can be found by: its titles, outcome labels and team names. */
+export function marketWords(m: Market): string[] {
+  return tokenize([m.eventTitle, m.question, m.group ?? '', ...m.outcomes.map((o) => o.label), ...m.teams.flatMap((t) => [t.name, t.alias, t.abbr])].join(' '))
+}
 
 export function tokenize(s: string): string[] {
   return s

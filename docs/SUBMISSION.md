@@ -26,7 +26,7 @@ The 2026 Champions League final replayed from Polymarket's real minute-by-minute
 
 ## Why it is safe
 
-Paper trading only: no order endpoints, no keys, no funds. Every bet and every cash-out needs an explicit tap on a screen that has actually been drawn. Daily cap, cool-down, single-use quotes. No audio on disk, no transcripts in logs, no secrets in the client. 147 tests, 22 automated rule checks and 20 simulator flows enforce this.
+Paper trading only: no order endpoints, no keys, no funds. Every bet and every cash-out needs an explicit tap on a screen that has actually been drawn. Daily cap, cool-down, single-use quotes. No audio on disk, no transcripts in logs, no secrets in the client. 150 tests, 22 automated rule checks and 20 simulator flows enforce this.
 
 ## Built during the hackathon
 

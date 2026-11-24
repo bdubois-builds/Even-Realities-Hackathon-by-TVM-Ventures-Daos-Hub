@@ -92,6 +92,15 @@ describe('voice parsing', () => {
     expect(parseIntent("what's the score")).toEqual({ type: 'ask', query: 'score' })
   })
 
+  it('going to another game is a lookup, never a bet', () => {
+    expect(parseIntent('take me to Chiefs Bills')).toEqual({ type: 'ask', query: 'chiefs bills' })
+    expect(parseIntent('switch to the Rangers game')).toEqual({ type: 'ask', query: 'rangers' })
+    expect(parseIntent('pull up Juventus Manchester')).toEqual({ type: 'ask', query: 'juventus manchester' })
+    expect(parseIntent('go to live games')).toEqual({ type: 'live' })
+    expect(parseIntent('go back')).toEqual({ type: 'back' })
+    expect(parseIntent('take me to my portfolio')).toEqual({ type: 'portfolio' })
+  })
+
   it('a word both teams share never picks a side', () => {
     const m = {
       outcomes: [{ label: 'Jets' }, { label: 'Patriots' }],

@@ -24,7 +24,7 @@ import type { Brain } from './brain'
 import type { Clock } from './clock'
 import type { Db } from './db'
 import { fetchResolution, resolveHandle, type Resolution } from './polymarket/gamma'
-import type { MarketStore } from './store'
+import { marketWords, tokenize, type MarketStore } from './store'
 
 export const DEFAULT_SETTINGS: UserSettings = {
   topics: [],
@@ -277,7 +277,10 @@ export class Service {
       const hits = await this.store.search(intent.market)
       const m = hits[0]
       if (!m) return null
-      return { market: m, outcomeIndex: matchOutcome(m, intent.outcome ?? 'yes') ?? 0 }
+      const idx = intent.outcome ? matchOutcome(m, intent.outcome) : null
+      if (idx != null) return { market: m, outcomeIndex: idx }
+      // No side named. "Yes" is the plain reading of a yes/no market; a game has no default side.
+      return m.kind === 'binary' ? { market: m, outcomeIndex: matchOutcome(m, 'yes') ?? 0 } : null
     }
     if (!intent.outcome) return ctx ? { market: ctx, outcomeIndex: contextFocus ?? favoriteIndex(ctx) } : null
     if (ctx) {
@@ -285,14 +288,21 @@ export class Service {
       if (idx != null) return { market: ctx, outcomeIndex: idx }
     }
     // "yes", "no", "the draw" name a side, not a market: off-screen they could mean anything, so ask instead of guessing.
-    if (/^(yes|no|draw|the draw|tie|a tie|over|under)$/.test(intent.outcome)) return null
+    if (GENERIC_SIDE.test(intent.outcome)) return null
     // Team/outcome named that isn't on screen: prefer live games, then anything.
+    // A bet is only prefilled when every word said belongs to that market. "Juventus Manchester" must not
+    // become a bet on Manchester United's season because one word matched: the caller opens a card instead.
+    const said = tokenize(intent.outcome)
+    const fits = (m: Market) => {
+      const words = marketWords(m)
+      return said.every((w) => words.includes(w))
+    }
     for (const m of [...this.store.liveMarkets(), ...(await this.store.search(intent.outcome))]) {
       const idx = matchOutcome(m, intent.outcome)
-      if (idx != null) return { market: m, outcomeIndex: idx }
+      if (idx != null && fits(m)) return { market: m, outcomeIndex: idx }
     }
     const hits = await this.store.search(intent.outcome)
-    if (hits[0] && hits[0].kind === 'binary') return { market: hits[0], outcomeIndex: 0 }
+    if (hits[0] && hits[0].kind === 'binary' && fits(hits[0])) return { market: hits[0], outcomeIndex: 0 }
     return null
   }
 
@@ -309,7 +319,13 @@ export class Service {
     switch (intent.type) {
       case 'bet': {
         const target = await this.resolveBet(intent, ctx.marketId, ctx.focus)
-        if (!target) return { action: 'none', message: 'Which market?' }
+        if (!target) {
+          // A game named without a side ("help me place a bet on Juventus Manchester"): open that game.
+          // Picking the side stays with the wearer; voice never chooses one for them.
+          const named = [intent.market, intent.outcome].filter(Boolean).join(' ').trim()
+          const game = named && !GENERIC_SIDE.test(named) ? await this.ask(userId, named, null) : null
+          return game ? { action: 'card', card: game } : { action: 'none', message: 'Which market?' }
+        }
         const stake = intent.stake ?? this.getSettings(userId).defaultStake
         const card = await this.cardFor(target.market, 'answer', userId, target.outcomeIndex)
         const q = this.quote(userId, target.market.id, target.outcomeIndex, stake, 'voice')
@@ -657,6 +673,9 @@ function round2(v: number): number {
 function clampNum(v: unknown, lo: number, hi: number, dflt: number): number {
   return typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : dflt
 }
+
+/** Words that name a side of some market, never a market: on their own they cannot be looked up. */
+const GENERIC_SIDE = /^(yes|no|draw|the draw|tie|a tie|over|under)$/
 
 /** Match spoken words to an outcome index (team alias/name/abbr, yes/no, label). */
 export function matchOutcome(m: Market, said: string): number | null {
