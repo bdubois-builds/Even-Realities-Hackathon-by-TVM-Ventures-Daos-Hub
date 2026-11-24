@@ -8,7 +8,7 @@ import { loadConfig } from './config'
 import { openDb, resetDb } from './db'
 import { LiveHub } from './live/hub'
 import { PolymarketLive } from './live/polymarket-ws'
-import { ReplayDriver } from './live/replay'
+import { ReplayDriver, runReplay } from './live/replay'
 import { installProxyFromEnv } from './proxy'
 import { Service } from './service'
 import { FixtureStore, PolymarketStore, type MarketStore } from './store'
@@ -27,33 +27,36 @@ async function main() {
   const brain = makeBrain(cfg)
 
   if (cfg.demo === 'replay') {
-    const meta = JSON.parse(readFileSync(join(cfg.fixturesDir, 'meta.json'), 'utf8')) as { t0: number }
-    const persona = JSON.parse(readFileSync(join(cfg.fixturesDir, 'demo-persona.json'), 'utf8')) as {
+    const sub = cfg.demoScenario === 'final' ? 'final' : ''
+    const meta = JSON.parse(readFileSync(join(cfg.fixturesDir, sub, 'meta.json'), 'utf8')) as { t0: number }
+    const persona = JSON.parse(readFileSync(join(cfg.fixturesDir, sub, 'demo-persona.json'), 'utf8')) as {
       wallet: string
       topics: Topic[]
       defaultStake: number
       handle: string
     }
-    const clock = new VirtualClock(meta.t0, cfg.replaySpeed)
+    const startAt = meta.t0 + cfg.demoStartMin * 60_000
+    const clock = new VirtualClock(startAt, cfg.replaySpeed)
     const store = new FixtureStore(clock, cfg.fixturesDir, cfg.demoScenario)
     await store.init()
     const hub = new LiveHub(store)
     const db = openDb(':memory:')
     const service = new Service(db, store, clock, brain, { demo: true, demoPersona: persona })
-    const reset = () => {
-      resetDb(db)
+    /** Rebuild market state up to the start minute, then let the clock run from there. */
+    const rewind = () => {
       store.reset()
       hub.reset()
-      clock.reset(meta.t0)
-      driver?.rewind()
+      if (store.replay && startAt > meta.t0) runReplay(store.replay, hub, 0, startAt)
+      hub.reset()
+      clock.reset(startAt)
+      driver?.seek(startAt)
     }
-    const driver = store.replay
-      ? new ReplayDriver(store.replay, hub, () => clock.now(), () => {
-          store.reset()
-          hub.reset()
-          clock.reset(meta.t0)
-        })
-      : null
+    const reset = () => {
+      resetDb(db)
+      rewind()
+    }
+    const driver = store.replay ? new ReplayDriver(store.replay, hub, () => clock.now(), () => rewind()) : null
+    rewind()
     driver?.start()
     const server = createApp({
       cfg,
@@ -67,6 +70,7 @@ async function main() {
           virtualNow: clock.now(),
           t0: meta.t0,
           elapsedMs: clock.now() - meta.t0,
+          startAt,
           scenario: cfg.demoScenario,
           replayDurationMs: store.replay?.durationMs ?? 0,
         }),

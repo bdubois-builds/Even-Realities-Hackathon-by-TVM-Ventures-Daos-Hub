@@ -143,11 +143,21 @@ export function gameFromEvent(e: GammaEvent): GameState | null {
   }
 }
 
+/** "Paris Saint-Germain FC" → "PSG", "Arsenal FC" → "Arsenal", "AS Roma" → "Roma". */
+export function shortTeamName(name: string, abbr?: string | null): string {
+  const n = name
+    .replace(/\s+(F\.?C\.?|A\.?F\.?C\.?|C\.?F\.?|S\.?C\.?|FK|SK|CFC|WFC)$/i, '')
+    .replace(/^(FC|AFC|AC|AS|SS|SSC|BV|RB|VfL|VfB|SL|SC)\s+/, '')
+    .trim()
+  if (n.length > 12 && abbr) return abbr.toUpperCase()
+  return n || name
+}
+
 function teamsFor(e: GammaEvent, outcomes: string[]): Team[] {
   const raw = e.teams ?? []
   const teams: Team[] = raw.map((t) => ({
     name: t.name,
-    alias: t.alias || t.name.split(' ').slice(-1)[0] || t.name,
+    alias: t.alias || shortTeamName(t.name, t.abbreviation),
     abbr: t.abbreviation,
     ordering: t.ordering === 'home' ? 'home' : 'away',
   }))
@@ -198,8 +208,78 @@ export function normalizeMarket(e: GammaEvent, m: GammaMarket): Market | null {
   }
 }
 
+function isYesNo(m: GammaMarket): boolean {
+  const l = parseList(m.outcomes).map((x) => x.toLowerCase())
+  return l.length === 2 && l[0] === 'yes' && l[1] === 'no'
+}
+
+/**
+ * Soccer moneylines on Polymarket are separate Yes/No markets per result
+ * ("Will PSG win?", "Draw?", "Will Arsenal win?"). Combine them into ONE
+ * glanceable market whose outcomes are PSG · Draw · Arsenal (each backed by
+ * its leg's Yes token). Also used for two-finalist "winner" pairs.
+ */
+export function combinedMoneyline(e: GammaEvent): Market | null {
+  const legs = (e.markets ?? []).filter((m) => !m.closed && m.sportsMarketType === 'moneyline' && isYesNo(m) && m.groupItemTitle)
+  if (legs.length < 2 || legs.length > 3) return null
+  const title = e.title.toLowerCase()
+  const isDraw = (m: GammaMarket) => /^draw\b/i.test(m.groupItemTitle ?? '')
+  const pos = (m: GammaMarket) => {
+    const i = title.indexOf((m.groupItemTitle ?? '').toLowerCase())
+    return i < 0 ? 999 : i
+  }
+  const teamLegs = legs.filter((m) => !isDraw(m)).sort((a, b) => pos(a) - pos(b))
+  const draw = legs.find(isDraw)
+  if (teamLegs.length !== 2 || (legs.length === 3 && !draw)) return null
+  const ordered = draw ? [teamLegs[0]!, draw, teamLegs[1]!] : teamLegs
+  const rawTeams = e.teams ?? []
+  const teamFor = (m: GammaMarket) => rawTeams.find((t) => (m.groupItemTitle ?? '').toLowerCase().includes(t.name.toLowerCase()) || t.name.toLowerCase().includes((m.groupItemTitle ?? '').toLowerCase()))
+  const outcomes: Outcome[] = ordered.map((m) => {
+    const prices = parseList(m.outcomePrices).map(Number)
+    const tokens = parseList(m.clobTokenIds)
+    const t = teamFor(m)
+    const label = isDraw(m) ? 'Draw' : shortTeamName(t?.alias || m.groupItemTitle || '', t?.abbreviation)
+    return { label, tokenId: tokens[0]!, price: prices[0]! }
+  })
+  const teams: Team[] = teamLegs.map((m, i) => {
+    const t = teamFor(m)
+    const name = t?.name ?? m.groupItemTitle ?? ''
+    return { name, alias: outcomes[i === 0 ? 0 : outcomes.length - 1]!.label, abbr: t?.abbreviation ?? name.slice(0, 3).toLowerCase(), ordering: i === 0 ? 'home' : 'away' }
+  })
+  const tags = (e.tags ?? []).map((t) => t.slug)
+  const topics = topicsFromTags(tags, e.sport?.sport)
+  const game = gameFromEvent(e)
+  return {
+    id: `${e.id}-ml`,
+    conditionId: ordered[0]!.conditionId,
+    eventId: String(e.id),
+    eventSlug: e.slug,
+    slug: e.slug,
+    question: e.title,
+    eventTitle: e.title,
+    group: null,
+    outcomes,
+    kind: 'moneyline',
+    volume24h: legs.reduce((a, m) => a + Number(m.volume24hr ?? 0), 0),
+    change1h: ordered[0]!.oneHourPriceChange ?? null,
+    change1hByOutcome: ordered.map((m) => m.oneHourPriceChange ?? null),
+    change1d: ordered[0]!.oneDayPriceChange ?? null,
+    topics,
+    icon: iconFor(topics),
+    live: Boolean(game?.live),
+    ended: Boolean(game?.ended),
+    closed: Boolean(e.closed),
+    teams,
+    game,
+    endDate: ordered[0]!.endDate ?? null,
+    legs: ordered.map((m) => ({ marketId: String(m.id), conditionId: m.conditionId })),
+  }
+}
+
 /** The one market that represents an event on a glance card. */
 export function primaryMarket(e: GammaEvent): Market | null {
+  const combined = combinedMoneyline(e)
+  if (combined) return combined
   const ms = (e.markets ?? []).filter((m) => !m.closed)
   const moneyline = ms.find((m) => m.sportsMarketType === 'moneyline')
   if (moneyline) return normalizeMarket(e, moneyline)

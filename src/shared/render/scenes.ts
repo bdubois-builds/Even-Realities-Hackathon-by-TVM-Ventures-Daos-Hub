@@ -16,6 +16,9 @@ export interface HeroInput {
   icon: IconKey
   /** 1h (or since-open) delta in probability units. */
   delta: number | null
+  /** All outcome prices (moneyline) → label-free split bar; `focus` is the big number. */
+  split?: number[]
+  focus?: number
 }
 
 export function heroScene(h: HeroInput): Gray4 {
@@ -35,7 +38,21 @@ export function heroScene(h: HeroInput): Gray4 {
   drawText(c, label, x0, 116, { size: labelSize, weight: 1.45, tracking: 3.4, level: 13 })
   const d = deltaPts(h.delta)
   if (d) drawText(c, d, 12, 64, { size: 12, weight: 1.25, tracking: 1.4, level: 11 })
+  if (h.split && h.split.length >= 2) splitBar(c, h.split, h.focus ?? 0, x0, 138, IMG_W - 10 - x0)
   return c
+}
+
+/** Thin segmented bar: one segment per outcome, the focused one at full brightness. */
+export function splitBar(c: Gray4, prices: readonly number[], focus: number, x: number, y: number, w: number): void {
+  const total = prices.reduce((a, p) => a + Math.max(0, p), 0) || 1
+  const gap = 4
+  const usable = w - gap * (prices.length - 1)
+  let cx = x
+  prices.forEach((p, i) => {
+    const sw = Math.max(3, (Math.max(0, p) / total) * usable)
+    c.roundRect(cx, y, sw, 4, 2, i === focus ? 15 : i === 1 && prices.length === 3 ? 4 : 7)
+    cx += sw + gap
+  })
 }
 
 /** Fritsch–Carlson monotone cubic interpolation: smooth, never overshoots. */

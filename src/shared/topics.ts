@@ -32,6 +32,10 @@ const SPORT_TOPIC: Record<string, Topic> = {
   atp: 'tennis',
   wta: 'tennis',
   ufc: 'mma',
+  ucl: 'soccer',
+  uel: 'soccer',
+  epl: 'soccer',
+  mls: 'soccer',
 }
 
 export const TOPIC_ICON: Record<Topic, IconKey> = {

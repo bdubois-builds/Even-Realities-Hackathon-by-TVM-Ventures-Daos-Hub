@@ -34,7 +34,7 @@ interface MarketLiveState {
   emittedPrices: number[] | null
   emittedGameKey: string
   pending: LiveUpdate | null
-  window: Array<[number, number]>
+  window: Array<[number, number[]]>
   lastHighlightAt: number
 }
 
@@ -97,16 +97,24 @@ export class LiveHub {
   private consider(m: Market, now: number, highlight: string | null): void {
     const s = this.st(m.id)
     const prices = m.outcomes.map((o) => o.price)
-    const p0 = prices[0]!
-    s.window.push([now, p0])
+    s.window.push([now, prices])
     while (s.window.length && now - s.window[0]![0] > SWING_WINDOW_MS) s.window.shift()
     let hl = highlight
     if (!hl && now - s.lastHighlightAt > SWING_WINDOW_MS) {
       const first = s.window[0]![1]
-      if (Math.abs(p0 - first) >= SWING_PTS) {
-        const lead = m.outcomes[p0 >= first ? 0 : 1] ?? m.outcomes[0]!
-        hl = `Odds swing ${deltaPts(Math.abs(p0 - first))} ${lead.label}`
-        s.window = [[now, p0]]
+      // The outcome that gained the most within the window names the swing.
+      let best = -1
+      let gain = 0
+      prices.forEach((p, i) => {
+        const g = p - (first[i] ?? p)
+        if (g > gain) {
+          gain = g
+          best = i
+        }
+      })
+      if (best >= 0 && gain >= SWING_PTS) {
+        hl = `Odds swing ${deltaPts(gain)} ${m.outcomes[best]!.label}`
+        s.window = [[now, prices]]
       }
     }
     const gameKey = m.game ? [m.game.score, m.game.period, m.game.live, m.game.ended].join('|') : ''
@@ -164,12 +172,14 @@ export function gameHighlight(m: Market, prev: GameState | null, next: GameState
   const a = parseScore(prev?.score)
   const b = parseScore(next.score)
   const pretty = prettyScore(next.score)
-  if (next.ended && !prev?.ended) return `Final ${pretty}`.trim()
+  if (next.ended && !prev?.ended) return `Final ${pretty}${prev?.period === 'PEN' ? ' · pens' : ''}`.trim()
   if (prev && prev.period !== next.period && next.period) {
     const p = next.period
     if (/^(HT|Half)/i.test(p)) return `Halftime ${pretty}`
     if (/^End /i.test(p)) return `${p} ${pretty}`
-    if (/^(OT|PEN)$/.test(p)) return `Overtime ${pretty}`
+    if (p === 'PEN') return `Penalties ${pretty}`
+    if (/^ET1?$/.test(p) && !/^ET/.test(prev.period ?? '')) return `Extra time ${pretty}`
+    if (p === 'OT') return `Overtime ${pretty}`
   }
   if (!a || !b) return null
   const d0 = b[0] - a[0]

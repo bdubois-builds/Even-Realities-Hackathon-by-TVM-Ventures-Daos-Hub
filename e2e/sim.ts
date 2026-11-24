@@ -95,7 +95,14 @@ async function waitHttp(url: string, timeoutMs: number): Promise<void> {
 }
 
 /** Start backend (demo replay), Vite, a virtual display if needed, and the simulator. */
-export async function startStack(opts: { scenario: 'live' | 'nolive'; backendPort?: number; webPort?: number; simPort?: number; replaySpeed?: number }): Promise<Stack> {
+export async function startStack(opts: {
+  scenario: 'live' | 'nolive' | 'final'
+  backendPort?: number
+  webPort?: number
+  simPort?: number
+  replaySpeed?: number
+  env?: Record<string, string>
+}): Promise<Stack> {
   const backendPort = opts.backendPort ?? 8801
   const webPort = opts.webPort ?? 5181
   const simPort = opts.simPort ?? 9901
@@ -104,11 +111,12 @@ export async function startStack(opts: { scenario: 'live' | 'nolive'; backendPor
   const quiet = process.env.E2E_VERBOSE ? 'inherit' : 'ignore'
   procs.push(
     spawn('npx', ['tsx', 'src/server/main.ts'], {
-      env: { ...env, DEMO_MODE: 'replay', DEMO_SCENARIO: opts.scenario, PORT: String(backendPort), REPLAY_SPEED: String(opts.replaySpeed ?? 1), STT_PROVIDER: 'mock', BRAIN_MODE: 'rules' },
+      detached: true,
+      env: { ...env, DEMO_MODE: 'replay', DEMO_SCENARIO: opts.scenario, PORT: String(backendPort), REPLAY_SPEED: String(opts.replaySpeed ?? 1), STT_PROVIDER: 'mock', BRAIN_MODE: 'rules', ...opts.env },
       stdio: quiet,
     }),
   )
-  procs.push(spawn('npx', ['vite', '--port', String(webPort), '--strictPort'], { env: { ...env, ODDSUP_BACKEND: `http://127.0.0.1:${backendPort}` }, stdio: quiet }))
+  procs.push(spawn('npx', ['vite', '--port', String(webPort), '--strictPort'], { detached: true, env: { ...env, ODDSUP_BACKEND: `http://127.0.0.1:${backendPort}` }, stdio: quiet }))
   await waitHttp(`http://127.0.0.1:${backendPort}/v1/health`, 30000)
   await waitHttp(`http://127.0.0.1:${webPort}/`, 30000)
   let display = process.env.DISPLAY
@@ -117,7 +125,7 @@ export async function startStack(opts: { scenario: 'live' | 'nolive'; backendPor
     if (!existsSync('/tmp/.X97-lock')) procs.push(spawn('Xvfb', [display, '-screen', '0', '1600x1000x24'], { stdio: 'ignore' }))
     await sleep(800)
   }
-  const sim = spawn(simBinary(), [`http://127.0.0.1:${webPort}/`, '--automation-port', String(simPort)], { env: { ...env, DISPLAY: display }, stdio: quiet })
+  const sim = spawn(simBinary(), [`http://127.0.0.1:${webPort}/`, '--automation-port', String(simPort)], { detached: true, env: { ...env, DISPLAY: display }, stdio: quiet })
   procs.push(sim)
   const s = new Sim(simPort)
   const deadline = Date.now() + 30000
@@ -129,8 +137,15 @@ export async function startStack(opts: { scenario: 'live' | 'nolive'; backendPor
     sim: s,
     backendPort,
     async stop() {
-      for (const p of procs.reverse()) p.kill('SIGTERM')
-      await sleep(500)
+      // Kill whole process groups: `npx` wrappers would otherwise leave tsx/vite running on the port.
+      for (const p of procs.reverse()) {
+        try {
+          if (p.pid) process.kill(-p.pid, 'SIGTERM')
+        } catch {
+          p.kill('SIGTERM')
+        }
+      }
+      await sleep(1200)
     },
   }
 }

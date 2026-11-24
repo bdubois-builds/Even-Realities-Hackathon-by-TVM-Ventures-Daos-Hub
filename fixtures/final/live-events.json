@@ -1,0 +1,186 @@
+[
+ {
+  "id": "507693",
+  "slug": "ucl-psg-ars-2026-05-30",
+  "title": "Paris Saint-Germain FC vs. Arsenal FC",
+  "gameId": 90109268,
+  "sport": {
+   "sport": "ucl"
+  },
+  "teams": [
+   {
+    "name": "Paris Saint-Germain FC",
+    "abbreviation": "psg",
+    "alias": "Paris Saint Germain",
+    "ordering": "home"
+   },
+   {
+    "name": "Arsenal FC",
+    "abbreviation": "ars",
+    "alias": "Arsenal",
+    "ordering": "away"
+   }
+  ],
+  "startTime": "2026-05-30T16:00:00Z",
+  "score": "0-0",
+  "period": "1H",
+  "elapsed": "00:00",
+  "live": true,
+  "ended": false,
+  "closed": false,
+  "tags": [
+   {
+    "slug": "sports"
+   },
+   {
+    "slug": "games"
+   },
+   {
+    "slug": "soccer"
+   },
+   {
+    "slug": "ucl"
+   }
+  ],
+  "markets": [
+   {
+    "id": "2316216",
+    "conditionId": "0xfef657b2f9ed83dd3db24c61d115203e836f9967289cd3281b6b91dcd7338104",
+    "question": "Will Paris Saint-Germain FC win on 2026-05-30?",
+    "slug": "ucl-psg-ars-2026-05-30-psg",
+    "groupItemTitle": "Paris Saint-Germain FC",
+    "sportsMarketType": "moneyline",
+    "outcomes": "[\"Yes\", \"No\"]",
+    "outcomePrices": "[\"0.375\",\"0.625\"]",
+    "clobTokenIds": "[\"19239676013860700691088049092452970929374202302906885826905266414962485495014\", \"76390033422725593397114214723919940778301596013487841294052189304606101611064\"]",
+    "oneDayPriceChange": -0.3945,
+    "bestAsk": 0.001,
+    "lastTradePrice": 0.001,
+    "closed": false,
+    "active": true,
+    "endDate": "2026-05-30T16:00:00Z",
+    "oneHourPriceChange": -0.01
+   },
+   {
+    "id": "2316217",
+    "conditionId": "0x163dc37103bb0af6e34d46c3b12390790c4210a3df40556620dc7ecd8a1d6d56",
+    "question": "Will Paris Saint-Germain FC vs. Arsenal FC end in a draw?",
+    "slug": "ucl-psg-ars-2026-05-30-draw",
+    "groupItemTitle": "Draw (Paris Saint-Germain FC vs. Arsenal FC)",
+    "sportsMarketType": "moneyline",
+    "outcomes": "[\"Yes\", \"No\"]",
+    "outcomePrices": "[\"0.295\",\"0.705\"]",
+    "clobTokenIds": "[\"83851996047293978711040695609148469340176807181217450343995628690761599071382\", \"25680259997561378515727123004871172023405352425388257898331862126882947936333\"]",
+    "oneHourPriceChange": 0,
+    "oneDayPriceChange": 0.7035,
+    "bestBid": 0.998,
+    "bestAsk": 0.999,
+    "lastTradePrice": 0.999,
+    "closed": false,
+    "active": true,
+    "endDate": "2026-05-30T16:00:00Z"
+   },
+   {
+    "id": "2316218",
+    "conditionId": "0x5dc96d5b6d416507a833231f23a08c69cd04592031519e2d225e2d9860e978cf",
+    "question": "Will Arsenal FC win on 2026-05-30?",
+    "slug": "ucl-psg-ars-2026-05-30-ars",
+    "groupItemTitle": "Arsenal FC",
+    "sportsMarketType": "moneyline",
+    "outcomes": "[\"Yes\", \"No\"]",
+    "outcomePrices": "[\"0.325\",\"0.675\"]",
+    "clobTokenIds": "[\"48266155784016844137166283546442505319002353733298913457784203021568892550163\", \"17446494501052246971059053978588166916450543663295908526245793646282323329465\"]",
+    "oneDayPriceChange": -0.3045,
+    "bestAsk": 0.001,
+    "lastTradePrice": 0.001,
+    "closed": false,
+    "active": true,
+    "endDate": "2026-05-30T16:00:00Z",
+    "oneHourPriceChange": 0
+   }
+  ]
+ },
+ {
+  "id": "33506",
+  "slug": "uefa-champions-league-winner",
+  "title": "UEFA Champions League Winner ",
+  "closed": false,
+  "tags": [
+   {
+    "slug": "soccer"
+   },
+   {
+    "slug": "champions-league"
+   },
+   {
+    "slug": "sports"
+   },
+   {
+    "slug": "ucl"
+   }
+  ],
+  "markets": [
+   {
+    "id": "566136",
+    "conditionId": "0x6e9f90a6f471b52d03499a81586ca478519474eb152f1327c8c767f020d62529",
+    "question": "Will PSG win the 2025–26 Champions League?",
+    "slug": "will-psg-win-the-202526-champions-league",
+    "groupItemTitle": "PSG",
+    "outcomes": "[\"Yes\", \"No\"]",
+    "outcomePrices": "[\"0.525\",\"0.475\"]",
+    "clobTokenIds": "[\"104259436423064082971150541232006260758664018969024622611484550356541952860834\", \"17522237181479319953129418683394157683167669858670412329571078616243234898741\"]",
+    "oneDayPriceChange": 0.4245,
+    "bestBid": 0.999,
+    "bestAsk": 1,
+    "lastTradePrice": 0.999,
+    "closed": false,
+    "active": true,
+    "endDate": "2026-05-31T00:00:00Z",
+    "sportsMarketType": "moneyline",
+    "oneHourPriceChange": 0
+   },
+   {
+    "id": "566140",
+    "conditionId": "0x8df5a4256840dee05851250c0490da7593597faff3a7f9a156ccbbda7fec76f8",
+    "question": "Will Arsenal win the 2025–26 Champions League?",
+    "slug": "will-arsenal-win-the-202526-champions-league",
+    "groupItemTitle": "Arsenal",
+    "outcomes": "[\"Yes\", \"No\"]",
+    "outcomePrices": "[\"0.475\",\"0.525\"]",
+    "clobTokenIds": "[\"76184513907290761912636659055080401703643418316153242056949287928791438454394\", \"40207448075213637709805668474726325753733020974923638056549809058860608450985\"]",
+    "oneDayPriceChange": -0.4345,
+    "bestAsk": 0.001,
+    "lastTradePrice": 0.001,
+    "closed": false,
+    "active": true,
+    "endDate": "2026-05-31T00:00:00Z",
+    "sportsMarketType": "moneyline",
+    "oneHourPriceChange": 0
+   }
+  ],
+  "gameId": 90109268,
+  "teams": [
+   {
+    "name": "Paris Saint-Germain FC",
+    "abbreviation": "psg",
+    "alias": "Paris Saint Germain",
+    "ordering": "home"
+   },
+   {
+    "name": "Arsenal FC",
+    "abbreviation": "ars",
+    "alias": "Arsenal",
+    "ordering": "away"
+   }
+  ],
+  "sport": {
+   "sport": "ucl"
+  },
+  "startTime": "2026-05-30T16:00:00Z",
+  "live": true,
+  "ended": false,
+  "score": "0-0",
+  "period": "1H",
+  "elapsed": "00:00"
+ }
+]

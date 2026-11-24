@@ -26,7 +26,10 @@
     "fixtures:record": "tsx scripts/record-live.ts",
     "preview:png": "tsx scripts/render-previews.ts",
     "simulate": "evenhub-simulator http://localhost:5173",
-    "pack": "npm run build && evenhub pack app.json dist -o oddsup.ehpk --sdk-ver 0.0.16"
+    "pack": "npm run build && evenhub pack app.json dist -o oddsup.ehpk --sdk-ver 0.0.16",
+    "e2e:final": "tsx e2e/final.ts",
+    "demo:final": "node scripts/dev.mjs --final",
+    "fixtures:final": "tsx scripts/capture-final.ts"
   },
   "dependencies": {
     "@evenrealities/even_hub_sdk": "0.0.16",

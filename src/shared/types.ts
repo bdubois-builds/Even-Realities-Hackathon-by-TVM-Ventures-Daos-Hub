@@ -78,6 +78,10 @@ export interface Market {
   volume24h: number
   /** Price change of outcome 0 over the last hour, in probability units (0.04 = 4 pts). */
   change1h: number | null
+  /** Per-outcome 1h change when outcomes come from separate Yes/No legs (soccer 1X2). */
+  change1hByOutcome?: Array<number | null>
+  /** Soccer 1X2 / finalists: one Yes/No Polymarket market per outcome, aligned with `outcomes`. */
+  legs?: Array<{ marketId: string; conditionId: string }>
   change1d: number | null
   topics: Topic[]
   icon: IconKey

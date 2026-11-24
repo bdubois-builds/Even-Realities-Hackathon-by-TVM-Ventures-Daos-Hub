@@ -69,7 +69,7 @@ function walletFor(m: Market, positions: readonly WalletPosition[]): { value: nu
   let outcome: number | null = null
   let best = -1
   for (const p of positions) {
-    const sameMarket = p.conditionId === m.conditionId
+    const sameMarket = p.conditionId === m.conditionId || Boolean(m.legs?.some((l) => l.conditionId === p.conditionId))
     const sameEvent = p.eventId != null && p.eventId === m.eventId
     if (!sameMarket && !sameEvent) continue
     // Same market counts fully; a sibling market in the same event counts a little.

@@ -1,0 +1,8 @@
+{
+ "handle": "psg-fan",
+ "wallet": "0x0dd500000000000000000000000000000000d3a0",
+ "topics": [
+  "soccer"
+ ],
+ "defaultStake": 10
+}

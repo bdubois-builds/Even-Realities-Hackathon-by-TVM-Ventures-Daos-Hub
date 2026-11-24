@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
-import { buildCard, favoriteIndex } from '../shared/cards'
+import { buildCard, favoriteIndex, teamAt } from '../shared/cards'
 import { checkBet, checkConfirm, checkStake, dayKey, DEFAULT_GUARDRAILS, paperFill } from '../shared/guardrails'
 import { describeIntent } from '../shared/intents'
 import { HISTORY_WINDOW_MS, rankMarkets, rankSignals, type HistoryItem, type UserSignals } from '../shared/ranking'
@@ -315,7 +315,7 @@ export class Service {
       .prepare(
         'INSERT INTO paper_bets (id, user_id, market_id, condition_id, event_id, title, outcome_index, outcome_label, stake, price, shares, placed_at, day_key, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       )
-      .run(id, userId, m.id, m.conditionId, m.eventId, title, q.outcome_index, label, q.stake, q.price, shares, now, dayKey(now), q.source)
+      .run(id, userId, m.id, m.legs?.[q.outcome_index]?.conditionId ?? m.conditionId, m.eventId, title, q.outcome_index, label, q.stake, q.price, shares, now, dayKey(now), q.source)
     this.recordEvent(userId, m.id, 'bet')
     return { bet: this.betRow(this.db.prepare("SELECT * FROM paper_bets WHERE id = ?").get(id) as unknown as BetRow) }
   }
@@ -403,8 +403,8 @@ export function matchOutcome(m: Market, said: string): number | null {
   const words = s.split(/\s+/)
   let best: { i: number; score: number } | null = null
   m.outcomes.forEach((o, i) => {
-    const team = m.teams[i]
-    const names = [o.label, team?.alias, team?.name, team?.abbr].filter(Boolean).map((x) => x!.toLowerCase())
+    const team = teamAt(m, i)
+    const names = [o.label, team?.alias, team?.name, team?.abbr, ...(o.label === 'Draw' ? ['tie', 'draw'] : [])].filter(Boolean).map((x) => x!.toLowerCase())
     let score = 0
     for (const n of names) {
       if (s === n) score = Math.max(score, 10)

@@ -18,21 +18,23 @@ export interface TokenRef {
 const CURVE_MIN_GAP_MS = 5_000
 const CURVE_MAX = 600
 
+type Series = Array<[number, number[]]>
+
 export abstract class MarketStore {
   protected markets = new Map<string, Market>()
   protected liveIds: string[] = []
   protected signalIds: string[] = []
   protected byToken = new Map<string, TokenRef>()
   protected byGame = new Map<number, string[]>()
-  /** Outcome-0 price series per market: [ms, p]. */
-  protected curves = new Map<string, Array<[number, number]>>()
+  /** Price series per market: [ms, price of every outcome]. */
+  protected curves = new Map<string, Series>()
 
   constructor(protected clock: Clock) {}
 
   abstract init(): Promise<void>
   abstract search(query: string): Promise<Market[]>
   abstract positions(wallet: string): Promise<WalletPosition[]>
-  protected abstract loadCurve(m: Market): Promise<Array<[number, number]>>
+  protected abstract loadCurve(m: Market): Promise<Series>
 
   liveMarkets(): Market[] {
     return this.liveIds.map((id) => this.markets.get(id)!).filter((m) => m && m.live && !m.ended)
@@ -107,12 +109,12 @@ export abstract class MarketStore {
     prices[index] = p
     if (m.outcomes.length === 2) prices[1 - index] = Math.round((1 - p) * 1000) / 1000
     m.outcomes = m.outcomes.map((o, i) => ({ ...o, price: prices[i]! }))
-    const p0 = m.outcomes[0]!.price
+    const vec = m.outcomes.map((o) => o.price)
     const series = this.curves.get(m.id)
     if (series) {
       const last = series[series.length - 1]
-      if (!last || ts - last[0] >= CURVE_MIN_GAP_MS) series.push([ts, p0])
-      else last[1] = p0
+      if (!last || ts - last[0] >= CURVE_MIN_GAP_MS) series.push([ts, vec])
+      else last[1] = vec
       if (series.length > CURVE_MAX) series.splice(0, series.length - CURVE_MAX)
     }
     return m
@@ -140,10 +142,33 @@ export abstract class MarketStore {
       this.curves.set(marketId, series)
     }
     const now = this.clock.now()
-    const pts = series.filter(([t]) => t <= now).map(([, p]) => p)
-    const current = m.outcomes[0]!.price
+    const f = Math.max(0, Math.min(m.outcomes.length - 1, focus))
+    const pts = series.filter(([t]) => t <= now).map(([, v]) => v[f]!).filter((v) => Number.isFinite(v))
+    const current = m.outcomes[f]!.price
     if (!pts.length || Math.abs(pts[pts.length - 1]! - current) > 1e-9) pts.push(current)
-    return focus === 1 && m.outcomes.length === 2 ? pts.map((p) => Math.round((1 - p) * 1000) / 1000) : pts
+    return pts
+  }
+
+  /**
+   * Merge per-token histories into one series of price vectors. Two-way markets
+   * often only have outcome 0's history; the other side is its complement.
+   */
+  protected mergeHistories(m: Market, byToken: Array<Array<[number, number]> | undefined>): Series {
+    const n = m.outcomes.length
+    if (n === 2 && byToken[0]?.length && !byToken[1]?.length) return byToken[0].map(([t, p]) => [t, [p, Math.round((1 - p) * 1000) / 1000]])
+    if (n === 2 && byToken[1]?.length && !byToken[0]?.length) return byToken[1].map(([t, p]) => [t, [Math.round((1 - p) * 1000) / 1000, p]])
+    const times = [...new Set(byToken.flatMap((h) => (h ?? []).map(([t]) => t)))].sort((a, b) => a - b)
+    if (!times.length) return []
+    const idx = byToken.map(() => 0)
+    const cur = m.outcomes.map((o, i) => byToken[i]?.[0]?.[1] ?? o.price)
+    const out: Series = []
+    for (const t of times) {
+      byToken.forEach((h, i) => {
+        while (h && idx[i]! < h.length && h[idx[i]!]![0] <= t) cur[i] = h[idx[i]!++]![1]
+      })
+      out.push([t, [...cur]])
+    }
+    return out
   }
 
   /** Local fuzzy search over everything the store knows (live first). */
@@ -193,7 +218,7 @@ export class FixtureStore extends MarketStore {
   constructor(
     clock: Clock,
     private dir: string,
-    private scenario: 'live' | 'nolive',
+    private scenario: 'live' | 'nolive' | 'final',
   ) {
     super(clock)
   }
@@ -203,11 +228,12 @@ export class FixtureStore extends MarketStore {
   }
 
   async init(): Promise<void> {
-    this.live = this.scenario === 'nolive' ? [] : this.read<GammaEvent[]>('gamma/live-events.json')
+    const final = this.scenario === 'final'
+    this.live = this.scenario === 'nolive' ? [] : this.read<GammaEvent[]>(final ? 'final/live-events.json' : 'gamma/live-events.json')
     this.top = this.read<GammaEvent[]>('gamma/top-events.json')
-    this.history = this.read('clob/price-history.json')
-    this.replay = this.scenario === 'nolive' ? null : this.read<ReplayFile>('replay/live-replay.json')
-    const pos = this.read<{ data: DataPositionRow[] }>('data-api/positions-demo.json')
+    this.history = { ...this.read<Record<string, Array<[number, number]>>>('clob/price-history.json'), ...(final ? this.read<Record<string, Array<[number, number]>>>('final/price-history.json') : {}) }
+    this.replay = this.scenario === 'nolive' ? null : this.read<ReplayFile>(final ? 'final/live-replay.json' : 'replay/live-replay.json')
+    const pos = this.read<{ data: DataPositionRow[] }>(final ? 'final/positions-demo.json' : 'data-api/positions-demo.json')
     this.demoPositions = normalizePositions(pos.data)
     this.reset()
   }
@@ -222,7 +248,7 @@ export class FixtureStore extends MarketStore {
   }
 
   demoWallet(): string {
-    return this.read<{ wallet: string }>('demo-persona.json').wallet
+    return this.read<{ wallet: string }>(this.scenario === 'final' ? 'final/demo-persona.json' : 'demo-persona.json').wallet
   }
 
   async search(query: string): Promise<Market[]> {
@@ -233,9 +259,11 @@ export class FixtureStore extends MarketStore {
     return wallet.toLowerCase() === this.demoWallet().toLowerCase() ? structuredClone(this.demoPositions) : []
   }
 
-  protected async loadCurve(m: Market): Promise<Array<[number, number]>> {
-    const h = this.history[m.outcomes[0]!.tokenId] ?? []
-    return h.map(([t, p]) => [t * 1000, p])
+  protected async loadCurve(m: Market): Promise<Series> {
+    return this.mergeHistories(
+      m,
+      m.outcomes.map((o) => this.history[o.tokenId]?.map(([t, p]) => [t * 1000, p] as [number, number])),
+    )
   }
 }
 
@@ -290,11 +318,18 @@ export class PolymarketStore extends MarketStore {
     return v
   }
 
-  protected async loadCurve(m: Market): Promise<Array<[number, number]>> {
+  protected async loadCurve(m: Market): Promise<Series> {
     const now = Date.now()
     const start = m.game?.startTime ? Math.min(Date.parse(m.game.startTime) - 20 * 60_000, now - 3600_000) : now - 24 * 3600_000
-    const pts = await fetchPriceHistory(m.outcomes[0]!.tokenId, { startTs: start / 1000, endTs: now / 1000, fidelity: m.live ? 1 : 15 })
-    return pts.map((p) => [p.t, p.p])
+    const tokens = m.outcomes.length === 2 ? [m.outcomes[0]!.tokenId] : m.outcomes.map((o) => o.tokenId)
+    const hist = await Promise.all(
+      tokens.map((t) =>
+        fetchPriceHistory(t, { startTs: start / 1000, endTs: now / 1000, fidelity: m.live ? 1 : 15 })
+          .then((pts) => pts.map((p) => [p.t, p.p] as [number, number]))
+          .catch(() => undefined),
+      ),
+    )
+    return this.mergeHistories(m, m.outcomes.length === 2 ? [hist[0], undefined] : hist)
   }
 }
 

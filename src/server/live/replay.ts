@@ -64,7 +64,6 @@ export class ReplayDriver {
   step(): void {
     const now = this.now()
     if (now > this.file.t0 + this.file.durationMs + 2000) {
-      this.idx = 0
       this.onLoop()
       return
     }
@@ -73,6 +72,13 @@ export class ReplayDriver {
 
   rewind(): void {
     this.idx = 0
+  }
+
+  /** Skip every event at or before `at` (state is rebuilt separately with runReplay). */
+  seek(at: number): void {
+    let i = 0
+    while (i < this.file.events.length && this.file.t0 + Number(this.file.events[i]![0]) <= at) i++
+    this.idx = i
   }
 
   stop(): void {

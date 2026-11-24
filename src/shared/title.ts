@@ -115,8 +115,17 @@ export function titleCandidates(m: TitleInput): string[] {
   }
   if (m.kind === 'moneyline' && m.teams.length === 2) {
     const [a, b] = m.teams as [Market['teams'][0], Market['teams'][0]]
-    push(m.eventTitle)
-    push(`${a.alias} vs ${b.alias}`)
+    const t = m.eventTitle.toLowerCase()
+    const named = (x: Market['teams'][0]) => [x.name, x.alias].some((n) => n && t.includes(n.toLowerCase()))
+    if (named(a) && named(b)) {
+      // A match: short team names read fastest ("PSG vs Arsenal" over "Paris Saint-Germain FC vs. Arsenal FC").
+      push(`${a.alias} vs ${b.alias}`)
+      push(m.eventTitle)
+    } else {
+      // Same teams, different question (e.g. "UEFA Champions League Winner"): keep the event title.
+      push(m.eventTitle)
+      push(`${a.alias} or ${b.alias}`)
+    }
     push(`${a.abbr.toUpperCase()} vs ${b.abbr.toUpperCase()}`)
     return out
   }

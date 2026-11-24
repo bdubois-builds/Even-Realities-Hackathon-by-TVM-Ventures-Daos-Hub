@@ -103,7 +103,8 @@ export function cardPage(v: CardView): Page {
   const p = m.outcomes[c.focus]?.price ?? 0
   const chipText = c.kind === 'live' && m.live ? '● LIVE' : m.ended ? 'FINAL' : c.kind === 'answer' ? 'ASK' : 'TREND'
   const hints = `${G.tap} Bet   ${G.down} Next   ${G.up} ${v.root && v.index === 0 ? 'Menu' : 'Back'}`
-  const heroKey = `${m.icon}|${Math.round(p * 100)}|${c.heroLabel}|${v.delta != null ? Math.round(v.delta * 100) : ''}`
+  const split = m.kind === 'moneyline' ? m.outcomes.map((o) => o.price) : undefined
+  const heroKey = `${m.icon}|${Math.round(p * 100)}|${c.heroLabel}|${v.delta != null ? Math.round(v.delta * 100) : ''}|${split?.map((x) => Math.round(x * 50)).join(',') ?? ''}`
   const curveKey = `${v.curve.length}|${v.curve.slice(-3).join(',')}|${v.pulse}`
   return {
     layout: 'card',
@@ -115,7 +116,7 @@ export function cardPage(v: CardView): Page {
       foot(spread(hints, pageDots(v.index, v.total), FULL_MAX_PX)),
     ],
     images: [
-      img(ID.hero, 'hero', HERO_BOX, heroScene({ p, label: c.heroLabel, icon: m.icon, delta: v.delta }), heroKey, 2),
+      img(ID.hero, 'hero', HERO_BOX, heroScene({ p, label: c.heroLabel, icon: m.icon, delta: v.delta, split, focus: c.focus }), heroKey, 2),
       img(ID.curve, 'curve', CURVE_BOX, curveScene({ points: v.curve, pulse: v.pulse }), curveKey, 3),
     ],
     menu: MENU_ITEMS,

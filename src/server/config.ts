@@ -4,6 +4,7 @@
 export type SttProvider = 'mock' | 'openai' | 'deepgram'
 export type BrainMode = 'rules' | 'llm'
 export type DemoMode = 'off' | 'replay'
+export type DemoScenario = 'live' | 'nolive' | 'final'
 
 export interface Config {
   port: number
@@ -11,7 +12,9 @@ export interface Config {
   dbPath: string
   corsOrigins: string[]
   demo: DemoMode
-  demoScenario: 'live' | 'nolive'
+  demoScenario: DemoScenario
+  /** Start the replay this many minutes after its first event (e.g. 4 → just before Arsenal's goal). */
+  demoStartMin: number
   replaySpeed: number
   sttProvider: SttProvider
   openaiKey: string | null
@@ -34,7 +37,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     dbPath: env.DB_PATH ?? 'data/oddsup.sqlite',
     corsOrigins: (env.CORS_ORIGINS ?? '*').split(',').map((s) => s.trim()).filter(Boolean),
     demo: pick(env.DEMO_MODE, ['off', 'replay'] as const, 'off'),
-    demoScenario: pick(env.DEMO_SCENARIO, ['live', 'nolive'] as const, 'live'),
+    demoScenario: pick(env.DEMO_SCENARIO, ['live', 'nolive', 'final'] as const, 'live'),
+    demoStartMin: Math.max(0, Number(env.DEMO_START_MIN ?? 0) || 0),
     replaySpeed: Math.max(0.1, Math.min(20, Number(env.REPLAY_SPEED ?? 1))),
     sttProvider: pick(env.STT_PROVIDER, ['mock', 'openai', 'deepgram'] as const, 'mock'),
     openaiKey: env.OPENAI_API_KEY || null,

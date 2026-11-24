@@ -25,6 +25,29 @@ OddsUp puts the one prediction market you care about most on your Even Realities
 5. **Or by voice.** Hold the touchpad and say *"put twenty five on the Raptors"*, *"what are the odds on bitcoin"*, *"what's live"* or *"show my portfolio"*. Voice bets always land on the confirm screen and still need one tap.
 6. **Details live on the phone.** The companion view in the same WebView shows a live mirror of the glasses, the paper ledger, P/L, your read-only Polymarket positions, topics and guardrails.
 
+## Demo: the 2026 Champions League final, PSG vs Arsenal
+
+![The UCL final on the G2 display, replayed from real Polymarket odds](docs/screenshots/final/gallery-final.png)
+
+```bash
+npm run demo:final
+```
+
+This replays **Paris Saint-Germain vs Arsenal (30 May 2026)** from Polymarket's real **1-minute** price history (`/prices-history`): the three 1X2 markets (PSG / Draw / Arsenal) and the two finalists of the *UEFA Champions League Winner* market. OddsUp opens straight on the match ("in your Polymarket wallet"), and you can watch:
+
+| Moment | On the glasses |
+|---|---|
+| Kickoff | **PSG 40%** · 5' · 0–0, with the split bar showing PSG / draw / Arsenal |
+| ~7' | **Goal Arsenal 0–1**. At the next minute mark the market reprices: PSG **25%** ▼15 |
+| Voice bet | *"bet ten on PSG"* → PAPER confirm at 25¢ (pays $40 if right) → one tap |
+| ~62' | **Goal PSG 1–1**, then PSG back up to **21%** ▲9 |
+| Extra time + penalties | Swipe ▼ to *UEFA Champions League Winner*: the shootout swings it 57 → 51 → 74 → 49 → … |
+| ~19:01 UTC | **PSG >99% · Final 1–1 · pens** |
+
+To start at a specific moment, set `DEMO_START_MIN` (minutes after kickoff): 84 is just before the equalizer, and 170 is the penalty shootout. `REPLAY_SPEED` accelerates the replay.
+
+The odds are real minute-by-minute data. Polymarket keeps no live-score history, so the match clock and goal times come from [`fixtures/final/timeline.json`](fixtures/final/timeline.json). It is estimated from the odds (a goal shows up as a one-minute jump); edit it to the broadcast clock and run `npm run fixtures:final`. Soccer support also works in live mode, because Polymarket's per-result Yes/No legs are combined into one **PSG · Draw · Arsenal** card (`combinedMoneyline`). `npm run e2e:final` checks the three segments in the simulator.
+
 ## Screens & gestures
 
 | Gesture (temples **or** R1 ring) | On a card | Lists / menu | Confirm screen |
@@ -133,7 +156,7 @@ In a plain browser (`http://localhost:5173`) the glasses are emulated on the pho
 
 | Variable | Default | |
 |---|---|---|
-| `DEMO_MODE` | `off` | `replay` serves fixtures with a virtual clock (`DEMO_SCENARIO=live\|nolive`, `REPLAY_SPEED`) |
+| `DEMO_MODE` | `off` | `replay` serves fixtures with a virtual clock (`DEMO_SCENARIO=live\|nolive\|final`, `REPLAY_SPEED`, `DEMO_START_MIN`) |
 | `STT_PROVIDER` | `mock` | `mock` (deterministic), `openai` (`OPENAI_API_KEY`), `deepgram` (`DEEPGRAM_API_KEY`) |
 | `BRAIN_MODE` | `rules` | `rules` (deterministic parser) or `llm` via OpenRouter (`OPENROUTER_API_KEY`, `OPENROUTER_MODEL`); always falls back to rules |
 | `DB_PATH` | `data/oddsup.sqlite` | sessions, settings, tap history, paper ledger (never audio or transcripts) |
@@ -179,13 +202,14 @@ npm run check
 npm run e2e
 ```
 
-`npm run check` runs lint, typecheck, 85 unit/integration tests and the 17 rule checks. `npm run e2e` runs 15 flows in `evenhub-simulator` and saves screenshots to `docs/screenshots/`.
+`npm run check` runs lint, typecheck, 93 unit/integration tests and the 17 rule checks. `npm run e2e` runs 15 flows in `evenhub-simulator` and saves screenshots to `docs/screenshots/`.
 
 | Suite | Result | Covers |
 |---|---|---|
 | ESLint + `tsc --noEmit` (strict) | ✅ clean | whole repo |
-| Vitest | ✅ 85/85 | rules brain, ranking tiers and determinism, guardrails, titles that fit the firmware font, every page within G2 limits (≤12 containers, one capture container, no scrollbars, text widths), PNG encoding, live-hub throttle, meaningful change and determinism over the real replay, Display foreground gating and latest-wins, gesture mapping (protobuf zero values), voice WAV, VAD and 10 s cap, full HTTP API incl. no transcript in logs |
+| Vitest | ✅ 93/93 | rules brain, ranking tiers and determinism, guardrails, titles that fit the firmware font, every page within G2 limits (≤12 containers, one capture container, no scrollbars, text widths), PNG encoding, live-hub throttle, meaningful change and determinism over the real replay, Display foreground gating and latest-wins, gesture mapping (protobuf zero values), voice WAV, VAD and 10 s cap, full HTTP API incl. no transcript in logs |
 | `npm run check:rules` | ✅ 17/17 | no order endpoints or signing; client talks only to the backend; no keys in `dist/`; no Google sign-in; no audio on disk or transcript logs; foreground pause/refresh; explicit-tap confirm; PAPER on bet screens; no financial-advice wording; ≤1/s live updates; valid `app.json`; contextual menu |
+| `npm run e2e:final` | ✅ 3/3 | UCL final: Arsenal goal → voice bet on PSG → equalizer → shootout → PSG win |
 | `npm run e2e` (evenhub-simulator 0.9.5 automation API) | ✅ 15/15 | launch, navigation (cards, menu, firmware menu, live, signals, topics, portfolio), live replay update + highlight, tap-to-bet with amount change, cool-down block, **voice-to-bet**, voice ask, voice portfolio, exit dialog, **no-live launch** |
 
 The E2E harness (`e2e/sim.ts`) starts the backend in replay mode, Vite, Xvfb (if needed) and the simulator with `--automation-port`. It drives input via `/api/input` and asserts on structured `[oddsup]` console lines.
