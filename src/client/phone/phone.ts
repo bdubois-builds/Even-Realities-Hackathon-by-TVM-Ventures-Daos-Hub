@@ -80,7 +80,7 @@ export class PhoneUi {
       if (!p) return this.toast('Telegram unavailable')
       this.renderTelegram(st, p)
       if (p.deepLink) window.open(p.deepLink, '_blank')
-      this.watchLink(p.expiresAt)
+      this.watchLink(Date.now() + 10 * 60_000) // own clock: in demo mode the server's expiresAt is replay time
     })
   }
 

@@ -11,7 +11,7 @@ const demo = process.argv.includes('--demo') || final
 const env = {
   ...process.env,
   NODE_OPTIONS: [process.env.NODE_OPTIONS, '--disable-warning=ExperimentalWarning'].filter(Boolean).join(' '),
-  ...(demo ? { DEMO_MODE: process.env.DEMO_MODE ?? 'replay' } : {}),
+  ...(demo ? { DEMO_MODE: process.env.DEMO_MODE ?? 'replay', DEMO_DB_PATH: process.env.DEMO_DB_PATH ?? 'data/oddsup-demo.sqlite' } : {}),
   ...(final ? { DEMO_SCENARIO: 'final', DEMO_START_MIN: process.env.DEMO_START_MIN ?? '4' } : {}),
 }
 const procs = [

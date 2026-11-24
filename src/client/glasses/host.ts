@@ -163,11 +163,24 @@ export class EvenHost implements GlassesHost {
   onEvent(fn: (e: EvenHubEvent) => void): () => void {
     return this.b.onEvenHubEvent(fn)
   }
+  // The Even App keeps storage across launches; the WebView's localStorage is a fallback so a
+  // session survives a reload even where bridge storage is unavailable.
   async getItem(key: string): Promise<string | null> {
-    return (await this.b.getLocalStorage(key)) || null
+    const v = await this.b.getLocalStorage(key).catch(() => null)
+    if (v) return v
+    try {
+      return localStorage.getItem(key)
+    } catch {
+      return null
+    }
   }
   async setItem(key: string, value: string): Promise<void> {
-    await this.b.setLocalStorage(key, value)
+    try {
+      localStorage.setItem(key, value)
+    } catch {
+      /* unavailable */
+    }
+    await this.b.setLocalStorage(key, value).catch(() => false)
   }
   async userUid(): Promise<string | null> {
     try {
@@ -287,11 +300,19 @@ export class BrowserHost implements GlassesHost {
   }
 }
 
+async function nativeShell(w: { flutter_inappwebview?: unknown }, waitMs: number): Promise<boolean> {
+  for (let t = 0; t < waitMs && !w.flutter_inappwebview; t += 50) await new Promise((r) => setTimeout(r, 50))
+  return Boolean(w.flutter_inappwebview)
+}
+
 /** Use the Even bridge when running inside the Even App / simulator, else the browser host. */
 export async function connectHost(timeoutMs = 3000): Promise<GlassesHost> {
   const w = window as unknown as { flutter_inappwebview?: unknown }
   const force = new URLSearchParams(location.search).get('host')
   if (force === 'browser') return new BrowserHost()
+  // The Even App and evenhub-simulator inject `flutter_inappwebview`; a plain browser never has it,
+  // even though the SDK hands out a bridge object there too.
+  if (force !== 'even' && !(await nativeShell(w, 600))) return new BrowserHost()
   const bridge = await Promise.race([
     waitForEvenAppBridge().then((b) => b as EvenAppBridge | null),
     new Promise<null>((r) => setTimeout(() => r(null), w.flutter_inappwebview ? timeoutMs * 3 : timeoutMs)),

@@ -63,7 +63,9 @@ async function main() {
     const store = new FixtureStore(clock, cfg.fixturesDir, cfg.demoScenario)
     await store.init()
     const hub = new LiveHub(store)
-    const db = openDb(':memory:')
+    const db = openDb(cfg.demoDbPath)
+    // A restart is a fresh take: empty paper ledger, but sessions, settings and Telegram links stay.
+    db.exec('DELETE FROM paper_bets; DELETE FROM quotes; DELETE FROM history; DELETE FROM telegram_mutes; DELETE FROM telegram_pairing;')
     const service = new Service(db, store, clock, brain, { demo: true, demoPersona: persona })
     /** Rebuild market state up to the start minute, then let the clock run from there. */
     const rewind = () => {

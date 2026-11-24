@@ -15,6 +15,8 @@ export interface Config {
   demoScenario: DemoScenario
   /** Start the replay this many minutes after its first event (e.g. 4 → just before Arsenal's goal). */
   demoStartMin: number
+  /** Demo database: ':memory:' (tests, E2E) or a file so a restart keeps sessions and the Telegram link. */
+  demoDbPath: string
   replaySpeed: number
   sttProvider: SttProvider
   openaiKey: string | null
@@ -47,6 +49,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     demo: pick(env.DEMO_MODE, ['off', 'replay'] as const, 'off'),
     demoScenario: pick(env.DEMO_SCENARIO, ['live', 'nolive', 'final'] as const, 'live'),
     demoStartMin: Math.max(0, Number(env.DEMO_START_MIN ?? 0) || 0),
+    demoDbPath: env.DEMO_DB_PATH || ':memory:',
     replaySpeed: Math.max(0.1, Math.min(20, Number(env.REPLAY_SPEED ?? 1))),
     sttProvider: pick(env.STT_PROVIDER, ['mock', 'openai', 'deepgram'] as const, 'mock'),
     openaiKey: env.OPENAI_API_KEY || null,

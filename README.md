@@ -157,7 +157,7 @@ In a plain browser (`http://localhost:5173`) the glasses are emulated on the pho
 
 | Variable | Default | |
 |---|---|---|
-| `DEMO_MODE` | `off` | `replay` serves fixtures with a virtual clock (`DEMO_SCENARIO=live\|nolive\|final`, `REPLAY_SPEED`, `DEMO_START_MIN`) |
+| `DEMO_MODE` | `off` | `replay` serves fixtures with a virtual clock (`DEMO_SCENARIO=live\|nolive\|final`, `REPLAY_SPEED`, `DEMO_START_MIN`). `npm run demo`/`demo:final` keep sessions and the Telegram link in `DEMO_DB_PATH` (`data/oddsup-demo.sqlite`) across restarts; the paper ledger starts empty each time |
 | `STT_PROVIDER` | `mock` | `mock` (deterministic), `openai` (`OPENAI_API_KEY`), `deepgram` (`DEEPGRAM_API_KEY`) |
 | `BRAIN_MODE` | `rules` | `rules` (deterministic parser) or `llm` via OpenRouter (`OPENROUTER_API_KEY`, `OPENROUTER_MODEL`); always falls back to rules |
 | `DB_PATH` | `data/oddsup.sqlite` | sessions, settings, tap history, paper ledger (never audio or transcripts) |
