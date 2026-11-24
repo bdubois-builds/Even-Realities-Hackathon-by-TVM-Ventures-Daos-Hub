@@ -133,7 +133,7 @@ describe('Telegram bot (against a fake Bot API server)', () => {
     const r = await call<{ ok: boolean; target: string }>('POST', '/v1/telegram/share', { betId: bet.json.bet.id })
     expect(r.json).toMatchObject({ ok: true, target: 'Final watch party' })
     const m = await fake.waitFor((x) => x.method === 'sendPhoto' && x.chatId === String(GROUP) && /PAPER bet/.test(x.text))
-    expect(m.text).toMatch(/@psgfan placed a PAPER bet .*\n\$10 on PSG at \d+¢ — pays \$\d+\.\d\d if right/)
+    expect(m.text).toMatch(/@psgfan placed a PAPER bet .*\n\$10 on PSG at [\d.]+¢ — pays \$\d+\.\d\d if right/)
   })
 
   it('"share it" by voice uses the same path', async () => {
@@ -157,7 +157,7 @@ describe('Telegram bot (against a fake Bot API server)', () => {
 
     // A friend with no glasses and no account taps "Arsenal · $10" under the card.
     fake.callback(GOONER, arsenal, { username: 'gooner', group: { id: GROUP, title: 'Final watch party' } })
-    const ack = await fake.waitFor((x) => x.method === 'answerCallbackQuery' && /PAPER bet placed: \$10 on Arsenal at \d+¢/.test(x.text))
+    const ack = await fake.waitFor((x) => x.method === 'answerCallbackQuery' && /PAPER bet placed: \$10 on Arsenal at [\d.]+¢/.test(x.text))
     expect(ack.text).toMatch(/^PAPER bet placed/)
     const line = await fake.waitFor((x) => x.method === 'sendMessage' && x.chatId === String(GROUP) && /@gooner: PAPER \$10 on Arsenal/.test(x.text))
     expect(line.text).toMatch(/against @psgfan$/)

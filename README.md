@@ -2,7 +2,7 @@
 
 **Heads Up: Even Realities Hackathon · Track 02 — Crypto & DeFi (Polymarket), with Telegram in the same flow**
 
-![The 2026 Champions League final on the G2 display: bet at 13¢, the equalizer, cash out in one tap (real simulator frames, real Polymarket odds)](docs/demo.gif)
+![The 2026 Champions League final on the G2 display: bet at 12.5¢, the equalizer, cash out in one tap (real simulator frames, real Polymarket odds)](docs/demo.gif)
 
 OddsUp puts the one prediction market you care about on your Even G2 glasses, at a glance: live odds, the score, and how your paper bet is doing.
 
@@ -48,7 +48,7 @@ This replays **Paris Saint-Germain vs Arsenal (30 May 2026)** from Polymarket's 
 | Kickoff | **PSG 40%** · 5' · 0–0, with the split bar showing PSG / draw / Arsenal |
 | 6' | **GOAL · Arsenal 0–1** (Havertz) takes over the curve for a moment. A friend who backed Arsenal and has no glasses on gets it on Telegram |
 | Voice bet | *"bet ten on PSG"* → PAPER confirm *PSG to win in 90'* → one tap → swipe ▼ **shares it to the Telegram watch party** → the friend taps **Arsenal · $10** in the group → *"@gooner: $10 on Arsenal"* on the glasses |
-| 62' | PSG down to **13%**. Tap, tap: **$10 on PSG at 13¢**. The card now reads *62' · 0–1 · You $0.00* and its tap says **Cash out** |
+| 62' | PSG down to **13%**. Tap, tap: **$10 on PSG at 12.5¢**, pays $80.00 if right. The card now reads *62' · 0–1 · You $0.00* and its tap says **Cash out** |
 | 65' | **GOAL · PSG 1–1** (Dembélé, penalty). A minute later the market reprices: PSG **27%** ▲14, *You ▲$11.20* |
 | Cash out | Tap → *Cash out PSG? +$11.20 · you get now $21.20* → tap → **Cashed out +$11.20** → swipe ▼ to post it to the watch party |
 | Extra time + penalties | Swipe ▼ to *UEFA Champions League Winner*, paper-bet PSG, and watch the shootout swing it 57 → 51 → 74 → 49 → … |
@@ -211,7 +211,7 @@ Telegram is the other half of OddsUp, in both directions: the glasses write to i
 |---|---|
 | **Pair in one tap** | Phone companion → **Connect Telegram** opens `t.me/<bot>?start=<code>` (6-character code, 10-minute TTL, single use). No sign-in, and no copy-pasting chat ids. |
 | **Write: share from the glasses** | On a paper receipt, a cash-out or a result, swipe ▼ (or say *"share it"*) to post the card to the group set with `/watchparty`, or to your DM. |
-| **Read: the watch party on the glasses** | Every shared bet and every `/odds` card carries one paper button per outcome (**PSG · $10 / Draw · $10 / Arsenal · $10**). A friend taps one in Telegram, with or without glasses or an account: their paper bet is placed under their own guardrails, the group sees `🎯 @gooner: PAPER $10 on Arsenal at 61¢ · against @psgfan`, and the wearer reads **"@gooner: $10 on Arsenal"** on that game's card. `/leaderboard` ranks the party's paper P/L. |
+| **Read: the watch party on the glasses** | Every shared bet and every `/odds` card carries one paper button per outcome (**PSG · $10 / Draw · $10 / Arsenal · $10**). A friend taps one in Telegram, with or without glasses or an account: their paper bet is placed under their own guardrails, the group sees `🎯 @gooner: PAPER $10 on Arsenal at 56.5¢ · against @psgfan`, and the wearer reads **"@gooner: $10 on Arsenal"** on that game's card. `/leaderboard` ranks the party's paper P/L. |
 | **Hand over: alerts while the glasses are away** | Only when the app is off the glasses (no open live stream, or `FOREGROUND_EXIT`), and only for markets you hold (wallet position or open paper bet). Goals, big swings (≥ 8 pts) and results arrive as an image card that features **your** side. A goal always gets through, once; swings share a per-game cool-down (`ALERT_COOLDOWN_SEC`); **🔕 Mute this game** silences it for 2 h. When a bet settles you get **🏆 Your paper bet won** (or lost) with the numbers, not a generic final score. |
 | **Commands** | `/odds <team or topic>`, `/live`, `/portfolio`, `/leaderboard`, `/alerts on\|off`, `/watchparty` (in a group), `/unlink`, `/help`. They work for friends without glasses too. |
 
@@ -239,6 +239,7 @@ For a deployed backend, set `TELEGRAM_WEBHOOK_SECRET` and register `https://<bac
 | Quote TTL | 30 s; single-use |
 | Price re-check | If odds moved > 5 pts since the quote, it re-quotes and asks for one more tap |
 | Fresh prices only | A market Polymarket stopped listing (finished, resolved, delisted) cannot be quoted, bet on or cashed out: it settles from its resolution instead |
+| Prices that add up | The price on screen is the price filled, to a tenth of a cent (Polymarket mids often sit on a half cent): *$10 at 12.5¢ pays $80.00*, never a rounded *13¢* |
 | PAPER label | On every bet screen (confirm, cash-out, receipt, result, blocked, portfolio), and the card's tap reads **● Paper bet** before any tap |
 | Abuse limits | New sessions and voice commands are rate-limited; demo controls answer the local machine only |
 
@@ -249,16 +250,16 @@ npm run check
 npm run e2e
 ```
 
-`npm run check` runs lint, typecheck, 145 unit/integration tests and the 22 rule checks. `npm run e2e` runs 17 flows in `evenhub-simulator` and saves screenshots to `docs/screenshots/`.
+`npm run check` runs lint, typecheck, 147 unit/integration tests and the 22 rule checks. `npm run e2e` runs 17 flows in `evenhub-simulator` and saves screenshots to `docs/screenshots/`.
 
 | Suite | Result | Covers |
 |---|---|---|
 | ESLint + `tsc --noEmit` (strict) | ✅ clean | whole repo |
-| Vitest | ✅ 145/145 | rules brain, ranking tiers and determinism, guardrails, titles that fit the firmware font and say what the market says, every page within G2 limits (≤12 containers, one capture container, no scrollbars, text widths), PNG encoding, live-hub throttle, meaningful change and determinism over the real replay, Display foreground gating and latest-wins, gesture mapping (protobuf zero values), voice WAV, VAD and 10 s cap, full HTTP API incl. no transcript in logs, cash-out and settlement (won / lost / void), Telegram pairing/alerts/mute/share/watch-party buttons/leaderboard against a fake Bot API, soccer 1X2 cards |
+| Vitest | ✅ 147/147 | rules brain, ranking tiers and determinism, guardrails, prices that add up to the payout shown, titles that fit the firmware font and say what the market says, every page within G2 limits (≤12 containers, one capture container, no scrollbars, text widths), PNG encoding, live-hub throttle, meaningful change and determinism over the real replay, Display foreground gating and latest-wins, gesture mapping (protobuf zero values), voice WAV, VAD and 10 s cap, full HTTP API incl. no transcript in logs, cash-out and settlement (won / lost / void), Telegram pairing/alerts/mute/share/watch-party buttons/leaderboard against a fake Bot API, soccer 1X2 cards |
 | …of which the **controller under timing** | ✅ 15 | the real controller and display driven with simulated BLE and network latency: a tap cannot confirm a screen that is not drawn yet, quotes are single-flight, the mic always ends off (quick release, background, firmware menu), FOREGROUND_EXIT stops everything, ENTER redraws once, a bet settled while away is that redraw, live prices redraw ≤ 1/s |
 | …of which **review regressions** | ✅ 17 | every defect found in the pre-submission review, pinned (malformed request, claimed account id, bad input, share/bet/side parsing, team-name ties, threshold rounding, month names, settlement from resolution) |
 | `npm run check:rules` | ✅ 22/22 | no order endpoints or signing; Telegram token and Bot API server-side only, no message contents stored, no token in errors; client talks only to the backend; no keys in `dist/`; no Google sign-in; no audio on disk or transcript logs; foreground pause/refresh; explicit-tap confirm for bets **and cash-outs**, on a drawn screen; PAPER on every bet screen; no financial-advice wording; ≤1/s live updates; valid `app.json`; contextual menu |
-| `npm run e2e:final` | ✅ 3/3 | UCL final: Arsenal goal → friend alerted on Telegram → voice bet on PSG → shared to the watch party → friend backs Arsenal from Telegram → line on the glasses · paper bet at 13¢ → equalizer → **cash out +$11.20** → shared · shootout → final whistle → **paper bet won** |
+| `npm run e2e:final` | ✅ 3/3 | UCL final: Arsenal goal → friend alerted on Telegram → voice bet on PSG → shared to the watch party → friend backs Arsenal from Telegram → line on the glasses · paper bet at 12.5¢ → equalizer → **cash out +$11.20** → shared · shootout → final whistle → **paper bet won** |
 | `npm run e2e` (evenhub-simulator 0.9.5 automation API) | ✅ 17/17 | launch, navigation (cards, menu, firmware menu, live, signals, topics, portfolio), live replay update + highlight, tap-to-bet with amount and side, cool-down then one-tap retry, position on the card and cash-out screen, **voice-to-bet**, voice ask, voice cash-out and back, unknown market, voice portfolio, exit dialog, **no-live launch** |
 
 The E2E harness (`e2e/sim.ts`) starts the backend in replay mode, Vite, Xvfb (if needed) and the simulator with `--automation-port`. It drives input via `/api/input` and asserts on structured `[oddsup]` console lines.
@@ -286,10 +287,10 @@ Everything in this repository was written during the build week (Nov 23–29, 20
 The story is one evening with the Champions League final (`DEMO_START_MIN=84 npm run demo:final`); the glasses view is the simulator, shown next to first-person footage.
 
 1. **0:00** On the couch, the final on TV, Arsenal up 0–1. A tap on the temple: OddsUp opens straight on **PSG vs Arsenal** (*62' · 0–1*, PSG **13%**). No menu, no search.
-2. **0:15** *"Bet ten on PSG"* → PAPER confirm (*PSG to win in 90'*, 13¢, pays $76.92) → one tap. The card now ends with *You $0.00* and its tap reads **Cash out**. Swipe ▼ on the receipt: shared to the watch party.
+2. **0:15** *"Bet ten on PSG"* → PAPER confirm (*PSG to win in 90'*, 12.5¢, pays $80.00) → one tap. The card now ends with *You $0.00* and its tap reads **Cash out**. Swipe ▼ on the receipt: shared to the watch party.
 3. **0:40** In Telegram a friend taps **Arsenal · $10** under the card. On the glasses: *"@gooner: $10 on Arsenal"*.
 4. **0:55** The doorbell. Double tap, the app closes, the glasses go dark: nothing draws in the background.
-5. **1:10** On the phone, Telegram: **⚽ Goal PSG 1–1** with the card and *Your paper: $10 on PSG at 13¢*.
+5. **1:10** On the phone, Telegram: **⚽ Goal PSG 1–1** with the card and *Your paper: $10 on PSG at 12.5¢*.
 6. **1:30** Back on the couch, one tap: one redraw, *66' · 1–1 · You ▲$11.20*. Tap → *Cash out PSG? +$11.20* → tap → **Cashed out**. Swipe ▼: the watch party sees it.
 7. **2:05** The same flow full-screen in the simulator, plus *"what's live"*, *"show my portfolio"*, the cool-down guardrail and the phone companion (ledger, guardrails, Telegram card).
 8. **2:35** The shootout on the trophy market: **FINAL · 1–1 (4–3 pens)**, then **Paper bet won**.

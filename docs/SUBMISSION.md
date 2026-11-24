@@ -22,11 +22,11 @@ Polymarket users who follow live sports and fast markets, and the friends they w
 
 ## What the demo shows
 
-The 2026 Champions League final replayed from Polymarket's real minute-by-minute odds: PSG are losing at 62', a $10 paper bet at 13¢, Dembélé's penalty, the market reprices, cash out at +$11.20 in one tap, shared to the group. Then the shootout on the trophy market, the final whistle, *Paper bet won*.
+The 2026 Champions League final replayed from Polymarket's real minute-by-minute odds: PSG are losing at 62', a $10 paper bet at 12.5¢, Dembélé's penalty, the market reprices, cash out at +$11.20 in one tap, shared to the group. Then the shootout on the trophy market, the final whistle, *Paper bet won*.
 
 ## Why it is safe
 
-Paper trading only: no order endpoints, no keys, no funds. Every bet and every cash-out needs an explicit tap on a screen that has actually been drawn. Daily cap, cool-down, single-use quotes. No audio on disk, no transcripts in logs, no secrets in the client. 145 tests, 22 automated rule checks and 20 simulator flows enforce this.
+Paper trading only: no order endpoints, no keys, no funds. Every bet and every cash-out needs an explicit tap on a screen that has actually been drawn. Daily cap, cool-down, single-use quotes. No audio on disk, no transcripts in logs, no secrets in the client. 147 tests, 22 automated rule checks and 20 simulator flows enforce this.
 
 ## Built during the hackathon
 
@@ -34,7 +34,8 @@ Everything in the repository (Nov 23–29, 2026). Dependencies and what existed 
 
 ## Checklist before submitting
 
-- [ ] Merge the pull request so `main` has the code, and check the repository is public
+- [x] `main` has the code (pull request merged)
+- [ ] Check the repository is public
 - [ ] Add the demo video link (≤ 3 min) here and at the top of the README
 - [ ] Name the community that sent you in "How did you hear about this hackathon?"
 - [ ] Optional: attach the `.ehpk` (`VITE_API_BASE=https://your-backend npm run pack`, with the same URL in `app.json` → `permissions.network.whitelist`)

@@ -183,8 +183,12 @@ export function quoteScene(price: number, payout: number, label = 'PAYS IF RIGHT
   const c = new Gray4(IMG_W, IMG_H)
   // price pill
   const priceText = cents(price)
-  c.roundRect(14, 14, 128, 58, 29, 4, 2)
-  drawText(c, priceText, 34, 26, { size: 34, weight: 2.8, tracking: 2, level: 15 })
+  // The pill grows with the label ("38.5¢" is wider than "40¢") so the price never shrinks.
+  const style = { size: 34, weight: 2.8, tracking: 2, level: 15 }
+  const textW = measureText(priceText, style)
+  const pillW = Math.min(IMG_W - 28, Math.max(128, Math.ceil(textW) + 44))
+  c.roundRect(14, 14, pillW, 58, 29, 4, 2)
+  drawText(c, priceText, 14 + (pillW - textW) / 2, 26, style)
   drawText(c, label, 16, 84, { size: 11, weight: 1.15, tracking: 3, level: 9 })
   drawText(c, money(payout, { cents: true }), 16, 104, { size: 26, weight: 2.3, tracking: 2, level: 15 })
   return c

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { cents } from '../src/shared/format'
 import { checkBet, checkConfirm, dayKey, DEFAULT_GUARDRAILS as S, paperFill } from '../src/shared/guardrails'
+import { IMG_W, quoteScene } from '../src/shared/render/scenes'
 
 const base = { stake: 10, now: 1_000_000, spentToday: 0, lastBetAt: null, marketOpen: true, settings: S }
 
@@ -34,5 +36,28 @@ describe('paper guardrails', () => {
   it('fills deterministically', () => {
     expect(paperFill(10, 0.5)).toEqual({ shares: 20, payout: 20 })
     expect(dayKey(Date.UTC(2026, 10, 24, 23, 59))).toBe('2026-11-24')
+  })
+  it('shows the price it fills at, so stake ÷ price on screen is the payout on screen', () => {
+    expect(cents(0.4)).toBe('40¢')
+    expect(cents(0.125)).toBe('12.5¢')
+    expect(cents(0.265)).toBe('26.5¢')
+    expect(cents(0.285)).toBe('28.5¢')
+    expect(cents(0.1296)).toBe('13¢')
+    expect(cents(0.004)).toBe('<1¢')
+    // Half-cent mids are what the live feed sends: the label must not round them away.
+    for (const price of [0.125, 0.265, 0.325, 0.385, 0.395, 0.4, 0.56, 0.615]) {
+      const shown = Number(cents(price).replace('¢', '')) / 100
+      expect(Math.abs(10 / shown - paperFill(10, price).payout)).toBeLessThan(0.01)
+    }
+  })
+  it('the price pill grows with its label instead of clipping it', () => {
+    const lit = (price: number) => {
+      const img = quoteScene(price, 25.31)
+      let right = 0
+      for (let y = 14; y < 72; y++) for (let x = 0; x < IMG_W; x++) if (img.get(x, y) > 0) right = Math.max(right, x)
+      return right
+    }
+    expect(lit(0.385)).toBeGreaterThan(lit(0.4))
+    expect(lit(0.995)).toBeLessThan(IMG_W - 8)
   })
 })

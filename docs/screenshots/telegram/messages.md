@@ -28,13 +28,13 @@ Bot API calls captured by the fake Telegram server (`e2e/fake-telegram.ts`), in 
 
 > ⚽ Goal Arsenal 0–1
 > ⚽ PSG vs Arsenal — Arsenal 32% · 6' · 0–1
-> Your paper: $10 on Arsenal at 33¢
+> Your paper: $10 on Arsenal at 32.5¢
 > (Your glasses app is off — open OddsUp to follow live.)
 
 ### → PSG watch party (group) · photo 02-photo.png
 
 > 🟢 @psgfan placed a PAPER bet from their Even G2 glasses:
-> $10 on PSG at 40¢ — pays $25.31 if right
+> $10 on PSG at 39.5¢ — pays $25.31 if right
 > PSG vs Arsenal · 8' · 0–1
 > (Paper trading — not real money)
 
@@ -44,11 +44,11 @@ Bot API calls captured by the fake Telegram server (`e2e/fake-telegram.ts`), in 
 
 ### → toast on the tapped button
 
-> PAPER bet placed: $10 on Arsenal at 56¢
+> PAPER bet placed: $10 on Arsenal at 56.5¢
 
 ### → PSG watch party (group)
 
-> 🎯 @gooner: PAPER $10 on Arsenal at 56¢ · against @psgfan
+> 🎯 @gooner: PAPER $10 on Arsenal at 56.5¢ · against @psgfan
 
 ### → PSG watch party (group)
 
@@ -73,6 +73,6 @@ Bot API calls captured by the fake Telegram server (`e2e/fake-telegram.ts`), in 
 ### → PSG watch party (group) · photo 04-photo.png
 
 > 🟢 @psgfan cashed out a PAPER bet from their Even G2 glasses:
-> $10 on PSG at 13¢ → $21.20 (+$11.20)
+> $10 on PSG at 12.5¢ → $21.20 (+$11.20)
 > PSG vs Arsenal · 67' · 1–1
 > (Paper trading — not real money)
