@@ -909,10 +909,8 @@ export class Controller {
     this.stopTicker()
     this.recorder.cancel()
     // Close the mic whenever it is (or is about to be) open, not only while the recorder is active.
-    if (this.micOn) {
-      this.micOn = false
-      void this.host.audio(false).catch(() => undefined)
-    }
+    // Through the same queue as "mic on": if that call is still waiting behind a draw, "off" lands after it.
+    void this.mic(false)
     if (this.top.name === 'listening') this.stack.pop()
     this.opening = false
     this.closeStream?.()
@@ -981,8 +979,8 @@ export class Controller {
     this.display.pause()
     this.stopTicker()
     this.recorder.cancel()
-    this.micOn = false
-    void this.host.audio(false).catch(() => undefined)
+    if (this.micOn) void this.mic(false)
+    else void this.host.audio(false).catch(() => undefined)
     void this.api.presence(false).catch(() => undefined)
     this.closeStream?.()
     this.closeStream = null

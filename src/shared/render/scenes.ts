@@ -167,9 +167,10 @@ export function curveScene(ci: CurveInput): Gray4 {
 export function stakeScene(stake: number, label: string): Gray4 {
   const c = new Gray4(IMG_W, IMG_H)
   const text = money(stake)
-  const size = text.length > 4 ? 70 : 84
-  const w = drawText(c, text, 14, 14, { size, weight: size / 15, tracking: 2.2, level: 15 })
-  void w
+  // Largest size that fits the frame ("$12.50" must not run off the edge).
+  let size = 84
+  while (size > 40 && measureText(text, { size, weight: size / 15, tracking: 2.2 }) > IMG_W - 22) size -= 4
+  drawText(c, text, 14, 14 + (84 - size) / 2, { size, weight: size / 15, tracking: 2.2, level: 15 })
   c.glow(3, 0.45)
   const l = `ON ${label.toUpperCase()}`
   let s = 15

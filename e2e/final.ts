@@ -1,13 +1,15 @@
 // E2E for the UCL final demo (PSG vs Arsenal, 30 May 2026) replayed from real
 // Polymarket 1-minute odds. Captures every key moment into docs/screenshots/final/.
 //   npm run e2e:final
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { startFakeTelegram, type FakeTelegram } from './fake-telegram'
 import { startStack, type Sim } from './sim'
 
 const OUT = join(process.cwd(), 'docs', 'screenshots', 'final')
 mkdirSync(OUT, { recursive: true })
+// Screenshots are numbered in run order: clear the previous run's so a renumbered step leaves no stale file.
+for (const f of readdirSync(OUT)) if (/^\d\d-[\w-]+\.png$/.test(f)) unlinkSync(join(OUT, f))
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 let n = 0
 const shot = (sim: Sim, label: string) => sim.screenshot(join(OUT, `${String(++n).padStart(2, '0')}-${label}.png`))
@@ -102,18 +104,26 @@ await segment('Kickoff → Arsenal goal → voice bet on PSG → share to Telegr
   tg.groupMessage(GROUP, 'PSG watch party', FRIEND, '/odds psg', 'gooner')
   await tg.waitFor((m) => m.method === 'sendPhoto' && m.chatId === String(GROUP) && /PSG vs Arsenal — PSG/.test(m.text))
   await sim.input('click', 400)
+  await sim.waitFor(/screen=cards title="PSG vs Arsenal"/)
+  // The watch party answers: the friend taps "Arsenal · $10" under the shared card in Telegram…
+  const shared = [...tg.sent].reverse().find((m) => m.method === 'sendPhoto' && m.chatId === String(GROUP) && /PAPER bet/.test(m.text))!
+  const buttons = (shared.replyMarkup as { inline_keyboard: Array<Array<{ text: string; callback_data?: string }>> }).inline_keyboard[0]!
+  const arsenal = buttons.find((b) => /^Arsenal/.test(b.text))?.callback_data
+  if (!arsenal) throw new Error('shared bet has no paper buttons')
+  tg.callback(FRIEND, arsenal, { username: 'gooner', group: { id: GROUP, title: 'PSG watch party' } })
+  // …and the wearer reads it on the glasses, on that game's card.
+  await sim.waitFor(/watch party market=507693-ml/, 10000)
+  await sleep(900)
+  await shot(sim, 'watch-party-on-glasses')
+  await tg.waitFor((m) => m.method === 'sendMessage' && m.chatId === String(GROUP) && /@gooner: PAPER \$10 on Arsenal/.test(m.text))
+  tg.groupMessage(GROUP, 'PSG watch party', FRIEND, '/leaderboard', 'gooner')
+  await tg.waitFor((m) => m.method === 'sendMessage' && m.chatId === String(GROUP) && /Watch party · paper P\/L/.test(m.text))
+  await sleep(6000) // let the watch-party line clear before moving on
   await sim.input('down', 400)
   await sim.waitFor(/screen=cards title="UEFA Champions League Winner"/)
   await sleep(2500)
   await shot(sim, 'trophy-card')
-  const chats: Record<string, string> = { [String(FAN)]: '@psgfan (private)', [String(FRIEND)]: '@gooner (private, no glasses)', [String(GROUP)]: 'PSG watch party (group)' }
-  let photo = 0
-  const md = tg.sent
-    .filter((m) => m.method !== 'answerCallbackQuery')
-    .map((m) => `### → ${chats[m.chatId] ?? m.chatId}${m.photoBytes ? ` · photo ${String(++photo).padStart(2, '0')}-photo.png` : ''}\n\n${m.text.split('\n').map((l) => `> ${l}`).join('\n')}\n`)
-    .join('\n')
-  writeFileSync(join(TG_DIR, 'messages.md'), `# Telegram messages sent during the E2E run\n\nBot API calls captured by the fake Telegram server (\`e2e/fake-telegram.ts\`).\n\n${md}`)
-  return `${hl.replace(/^.*"(.*)"$/, '$1')} · friend alerted · bet shared to group`
+  return `${hl.replace(/^.*"(.*)"$/, '$1')} · friend alerted · bet shared · friend backed Arsenal from Telegram`
 }, tg)
 
 /** Tap → PAPER confirm → tap (re-quoting if the price moved under us) → receipt → Done. */
@@ -134,9 +144,11 @@ async function tapBet(sim: Sim, title: RegExp): Promise<void> {
 
 await segment('62\': paper bet on PSG → equalizer → cash out in one tap → share', 84, 3, async (sim) => {
   const pair = await api<{ code: string }>('POST', '/v1/demo/telegram-pair')
+  const before = tg.sent.length
   tg.privateMessage(FAN, `/start ${pair.code}`, 'psgfan')
-  await tg.waitFor((m) => m.chatId === String(FAN) && /Glasses linked/.test(m.text) && tg.sent.indexOf(m) > 3)
+  await tg.waitFor((m) => m.chatId === String(FAN) && /Glasses linked/.test(m.text) && tg.sent.indexOf(m) >= before)
   tg.groupMessage(GROUP, 'PSG watch party', FAN, '/watchparty', 'psgfan')
+  await tg.waitFor((m) => m.chatId === String(GROUP) && /Watch party set/.test(m.text) && tg.sent.indexOf(m) >= before)
   await sleep(2500)
   await shot(sim, 'before-equalizer')
   await tapBet(sim, /screen=confirm title="PSG to win"/)
@@ -185,18 +197,35 @@ await segment('Penalty shootout: paper bet on the trophy → Final → bet settl
     await sleep(22000)
     await shot(sim, `shootout-${i + 1}`)
   }
-  const fin = await sim.waitFor(/highlight market=33506-ml "Final/, 120000)
-  const settled = await sim.waitFor(/paper bet settled status=(won|lost)/, 15000)
+  // The settlement reaches the glasses with the final whistle (its log line comes first).
+  const settled = await sim.waitFor(/paper bet settled status=(won|lost)/, 150000)
   if (!/status=won/.test(settled)) throw new Error(`expected the PSG trophy bet to win: ${settled}`)
-  await sim.waitFor(/screen=result title="Paper bet won"/)
+  const fin = await sim.waitFor(/highlight market=33506-ml "Final/, 15000)
+  await sleep(700)
+  await shot(sim, 'final-whistle') // the card says FINAL first…
+  await sim.waitFor(/screen=result title="Paper bet won"/, 10000)
   await sleep(1500)
-  await shot(sim, 'paper-bet-won')
+  await shot(sim, 'paper-bet-won') // …then what it meant for the bet
   await sim.input('click', 400)
   await sim.waitFor(/screen=cards/)
   await sleep(1500)
   await shot(sim, 'psg-wins')
   return `${fin.replace(/^.*"(.*)"$/, '$1')} · ${settled.replace(/^.*(status=\S+ pnl=\S+).*$/, '$1')}`
 }, tg)
+
+// Every message the bot sent across the three segments, with its photo.
+{
+  const chats: Record<string, string> = { [String(FAN)]: '@psgfan (private)', [String(FRIEND)]: '@gooner (private, no glasses)', [String(GROUP)]: 'PSG watch party (group)' }
+  let photo = 0
+  const md = tg.sent
+    .map((m) =>
+      m.method === 'answerCallbackQuery'
+        ? `### → toast on the tapped button\n\n> ${m.text}\n`
+        : `### → ${chats[m.chatId] ?? m.chatId}${m.photoBytes ? ` · photo ${String(++photo).padStart(2, '0')}-photo.png` : ''}\n\n${m.text.split('\n').map((l) => `> ${l}`).join('\n')}\n`,
+    )
+    .join('\n')
+  writeFileSync(join(TG_DIR, 'messages.md'), `# Telegram messages sent during the E2E run\n\nBot API calls captured by the fake Telegram server (\`e2e/fake-telegram.ts\`), in order, across the three segments.\n\n${md}`)
+}
 await tg.stop()
 
 const failed = results.filter((r) => !r[1])

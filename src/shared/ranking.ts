@@ -44,7 +44,8 @@ export interface RankKey {
 }
 
 export const HISTORY_WINDOW_MS = 30 * 24 * 3600 * 1000
-const KIND_WEIGHT: Record<HistoryItem['kind'], number> = { bet: 5, tap: 2, view: 0.5 }
+// The spec ranks on what the wearer did (taps and bets). Swiping past a card is recorded but is not a signal of interest.
+const KIND_WEIGHT: Record<HistoryItem['kind'], number> = { bet: 5, tap: 2, view: 0 }
 
 function round3(v: number): number {
   return Math.round(v * 1000) / 1000

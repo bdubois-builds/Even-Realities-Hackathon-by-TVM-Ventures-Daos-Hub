@@ -168,8 +168,10 @@ export function burstFor(highlight: string): { word: string; sub: string } | nul
 
 export const STAKES = [5, 10, 25, 50]
 
+/** The amount row. A spoken amount that is not a preset ($20) takes its place in the row, selected. */
 export function stakeSelector(stake: number): string {
-  return STAKES.map((s) => (s === stake ? `[$${s}]` : `$${s}`)).join('   ')
+  const row = STAKES.includes(stake) ? STAKES : [...STAKES, stake].sort((a, b) => a - b)
+  return row.map((s) => (s === stake ? `[${money(s)}]` : money(s))).join('   ')
 }
 
 export function confirmTitle(q: PaperQuote, card: Card): string {
@@ -177,7 +179,7 @@ export function confirmTitle(q: PaperQuote, card: Card): string {
   if (m.kind === 'moneyline') {
     if (q.outcomeLabel === 'Draw') return fitFirst([`Draw after 90'`, 'Draw'], TITLE_MAX_PX)
     // Soccer 1X2 settles on regular time: say so, a win on penalties does not count.
-    const soccer = m.topics.includes('soccer') && m.outcomes.length === 3
+    const soccer = (m.topics ?? []).includes('soccer') && m.outcomes.length === 3
     return fitFirst([soccer ? `${q.outcomeLabel} to win in 90'` : `${q.outcomeLabel} to win`, `${q.outcomeLabel} to win`, q.outcomeLabel], TITLE_MAX_PX)
   }
   return fitFirst([`${q.outcomeLabel} · ${card.title}`, card.title], TITLE_MAX_PX)

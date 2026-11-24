@@ -69,6 +69,10 @@ export class Api {
   /** Demo-only: the next voice request carries this utterance (ignored by a live backend). */
   demoUtterance: string | null = new URLSearchParams(location.search).get('voice')
 
+  /** Called with every newly issued session token, so the host can store it. */
+  onToken: ((token: string) => void) | null = null
+  private renewing: Promise<void> | null = null
+
   setToken(t: string): void {
     this.token = t
   }
@@ -77,7 +81,22 @@ export class Api {
     return this.token
   }
 
-  private async req<T>(method: string, path: string, body?: unknown, timeoutMs = 8000): Promise<T> {
+  /**
+   * Get a fresh device session (first launch with the backend down, or the backend lost the old
+   * one). Shared by concurrent callers, so a burst of 401s issues one session, not five.
+   */
+  private renew(): Promise<void> {
+    this.renewing ??= (async () => {
+      const res = await fetch(`${this.base}/v1/session`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(8000) })
+      if (!res.ok) throw new ApiError(res.status, 'session failed')
+      const { token } = (await res.json()) as { token: string }
+      this.token = token
+      this.onToken?.(token)
+    })().finally(() => (this.renewing = null))
+    return this.renewing
+  }
+
+  private async req<T>(method: string, path: string, body?: unknown, timeoutMs = 8000, retried = false): Promise<T> {
     const ctrl = new AbortController()
     const timer = setTimeout(() => ctrl.abort(), timeoutMs)
     try {
@@ -90,6 +109,11 @@ export class Api {
         body: body !== undefined ? JSON.stringify(body) : undefined,
         signal: ctrl.signal,
       })
+      if (res.status === 401 && !retried && path !== '/v1/session') {
+        // No session, or one the backend no longer knows: get a new one once and repeat the request.
+        await this.renew()
+        return await this.req<T>(method, path, body, timeoutMs, true)
+      }
       if (!res.ok) throw new ApiError(res.status, ((await res.json().catch(() => ({}))) as { error?: string }).error ?? res.statusText)
       return (await res.json()) as T
     } finally {

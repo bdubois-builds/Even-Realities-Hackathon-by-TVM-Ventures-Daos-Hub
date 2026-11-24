@@ -5,7 +5,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { getTextWidth } from '@evenrealities/pretext'
-import { blockedPage, confirmPage, receiptPage } from '../src/client/glasses/pages'
+import { blockedPage, cardPage, confirmPage, positionPage, receiptPage, resultPage } from '../src/client/glasses/pages'
 import { MIN_INTERVAL_MS, MIN_MOVE } from '../src/server/live/hub'
 import { checkConfirm, DEFAULT_GUARDRAILS } from '../src/shared/guardrails'
 import type { Card, Market } from '../src/shared/types'
@@ -122,14 +122,29 @@ const DIST = walk(join(ROOT, 'dist'), ['.js', '.html'])
   check('Guardrail defaults: daily cap, max stake, cool-down, quote TTL', g.dailyCapUsd > 0 && g.dailyCapUsd <= 100 && g.maxStakeUsd <= 50 && g.cooldownSec >= 10 && g.quoteTtlSec <= 60)
   const base = { now: 0, expiresAt: 1000, quotedPrice: 0.5, currentPrice: 0.5, settings: g }
   check('Only an explicit tap confirms a bet', checkConfirm({ ...base, confirmation: 'tap' }).ok && [undefined, 'voice', 'auto', true].every((c) => !checkConfirm({ ...base, confirmation: c }).ok))
-  const market = { id: 'm', eventTitle: 'A vs B', question: 'A vs B', kind: 'moneyline', outcomes: [{ label: 'A', tokenId: '1', price: 0.5 }, { label: 'B', tokenId: '2', price: 0.5 }], icon: 'basketball' } as unknown as Market
+  const market = { id: 'm', eventTitle: 'A vs B', question: 'A vs B', kind: 'moneyline', topics: ['nba'], outcomes: [{ label: 'A', tokenId: '1', price: 0.5 }, { label: 'B', tokenId: '2', price: 0.5 }], icon: 'basketball' } as unknown as Market
   const card = { kind: 'live', market, focus: 0, title: 'A vs B', heroLabel: 'A', fact: 'Q1', reason: { tier: 'popular', label: '' } } as Card
   const quote = { quoteId: 'q', marketId: 'm', outcomeIndex: 0, outcomeLabel: 'A', title: 'A vs B', stake: 10, price: 0.5, shares: 20, payout: 20, expiresAt: 0 }
   const bet = { id: 'b', marketId: 'm', conditionId: 'c', eventId: 'e', title: 't', outcomeIndex: 0, outcomeLabel: 'A', stake: 10, price: 0.5, shares: 20, placedAt: 0, source: 'tap' as const, status: 'open' as const, value: 10 }
-  const pages = [confirmPage(quote, card, null), receiptPage(bet, 0), blockedPage({ ok: false, code: 'COOLDOWN', message: 'Cool-down 5s' }, 0.5)]
-  check('Every bet screen shows PAPER', pages.every((p) => p.texts.some((t) => t.content.includes('PAPER'))))
+  const cash = { quoteId: 'q', marketId: 'm', outcomeIndex: 0, outcomeLabel: 'A', title: 'A vs B', stake: 10, shares: 20, avgPrice: 0.5, price: 0.6, value: 12, pnl: 2, expiresAt: 0 }
+  const pages = [
+    confirmPage(quote, card, null),
+    receiptPage(bet, 0),
+    blockedPage({ ok: false, code: 'COOLDOWN', message: 'Cool-down 5s' }, 0.5),
+    positionPage(cash, null),
+    resultPage({ head: 'Cashed out', pnl: 2, detail: '$10 on A → $12.00', pulse: 0, share: 'off', shareNote: null }),
+    // The card that offers the bet says it is a paper bet, before any tap.
+    cardPage({ card, index: 0, total: 1, curve: [0.5, 0.5], pulse: 0, highlight: null, delta: null, root: true }),
+  ]
+  check('Every bet screen shows PAPER', pages.every((p) => p.texts.some((t) => /paper/i.test(t.content))))
   const ctl = read(join(ROOT, 'src/client/glasses/controller.ts'))
-  check('Voice bets land on the confirm screen (never auto-placed)', /case 'confirm':[\s\S]{0,200}name: 'confirm'/.test(ctl) && (ctl.match(/api\.confirm\(/g) ?? []).length === 1)
+  check('Voice bets land on the confirm screen (never auto-placed)', /case 'confirm':[\s\S]{0,400}name: 'confirm'/.test(ctl) && (ctl.match(/api\.confirm\(/g) ?? []).length === 1)
+  check(
+    'Cash-out also takes an explicit tap on a screen that has been drawn',
+    (ctl.match(/api\.cashoutConfirm\(/g) ?? []).length === 1 && /case 'cashout':[\s\S]{0,400}name: 'position'/.test(ctl) && (ctl.match(/this\.now\(\) < s\.armedAt/g) ?? []).length === 2,
+  )
+  const svc = read(join(ROOT, 'src/server/service.ts'))
+  check('Server checks the tap for bets and cash-outs', (svc.match(/checkConfirm\(/g) ?? []).length >= 2)
 }
 
 // 7. No financial-advice wording in user-facing strings.

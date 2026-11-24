@@ -8,12 +8,14 @@
 // live, signals) · live replay updates + highlights · voice-to-bet (hold to
 // talk → prefilled PAPER confirm → one tap) · guardrail block · voice ask ·
 // no-live launch · exit dialog.
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readdirSync, unlinkSync } from 'node:fs'
 import { join } from 'node:path'
 import { startStack, type Sim, type Stack } from './sim'
 
 const OUT = join(process.cwd(), 'docs', 'screenshots')
 mkdirSync(OUT, { recursive: true })
+// Screenshots are numbered in run order: clear the previous run's so a renumbered step leaves no stale file.
+for (const f of readdirSync(OUT)) if (/^\d\d-[\w-]+\.png$/.test(f)) unlinkSync(join(OUT, f))
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 type Step = { name: string; ok: boolean; detail?: string }
@@ -166,33 +168,54 @@ async function liveScenario(): Promise<void> {
       return hl.replace(/^.*"(.*)"$/, '$1')
     })
 
-    await step('Tap to bet → PAPER confirm → ▼ amount → tap confirm → receipt', async () => {
+    await step('Tap to bet → PAPER confirm → ▲ amount, ▼ side → tap confirm → receipt', async () => {
       await sim.input('click', 400)
       await sim.waitFor(/screen=confirm title="Bucks to win"/)
       await sleep(1800)
       await shot(sim, 'tap-bet-confirm')
-      await sim.input('down', 400)
+      await sim.input('up', 400) // $10 → $25
       await sleep(1600)
       await shot(sim, 'confirm-amount-25')
+      await sim.input('down', 400) // other side, same amount
+      await sim.waitFor(/screen=confirm title="Raptors to win"/)
+      await sleep(1600)
+      await shot(sim, 'confirm-side-raptors')
+      await sim.input('down', 400) // and back
+      await sim.waitFor(/screen=confirm title="Bucks to win"/)
+      await sleep(1600)
       const placed = await tapUntilPlaced(sim, /paper bet placed stake=25 outcome="Bucks"/)
-      await sleep(1500)
+      await sleep(1000)
       await shot(sim, 'receipt')
       await sim.input('click', 400)
       await sim.waitFor(/screen=cards/)
       return placed.replace('[oddsup] ', '')
     })
 
-    await step('Guardrail: cool-down blocks an immediate second bet', async () => {
-      await sim.input('click', 400)
+    await step('Cool-down guardrail on "Bet more", then the same bet is one tap away; the card shows the position', async () => {
+      // Seconds after the bet: the card's tap opens the cash-out screen, and "Bet more" there hits the cool-down.
+      await sim.input('click', 300)
+      await sim.waitFor(/screen=position title="Cash out Bucks\?"/)
+      await sim.input('down', 300)
       await sim.waitFor(/screen=blocked/)
-      await sleep(1500)
+      await sleep(700)
       await shot(sim, 'guardrail-cooldown')
+      await sleep(5500) // the (4× virtual) cool-down passes
+      await shot(sim, 'cooldown-ready')
+      await sim.input('click', 400) // one tap: straight back to the confirm screen for the same bet
+      await sim.waitFor(/screen=confirm title="Bucks to win"/)
+      await sim.input('double_click', 400)
+      await sim.waitFor(/screen=cards title="Bucks vs Raptors"/)
+      await sleep(1500)
+      await shot(sim, 'card-with-position') // the fact ends with "You …", the tap reads "Cash out"
       await sim.input('click', 400)
-      await sim.waitFor(/screen=cards/)
+      await sim.waitFor(/screen=position/)
+      await sleep(1800)
+      await shot(sim, 'cash-out-screen')
+      await sim.input('double_click', 400)
+      await sim.waitFor(/screen=cards title="Bucks vs Raptors"/)
     })
 
-    await step('Voice-to-bet: hold to talk → "put twenty on the Raptors" → prefilled confirm → one tap', async () => {
-      await sleep(6000) // let the (4× virtual) cool-down pass
+    await step('Voice-to-bet: hold to talk → "put twenty five dollars on the Raptors" → prefilled confirm → one tap', async () => {
       await armUtterance(stack, 'put twenty five dollars on the Raptors')
       await sim.input('long_press', 400)
       await sim.waitFor(/screen=listening/)
@@ -222,6 +245,34 @@ async function liveScenario(): Promise<void> {
       await sim.input('double_click', 400)
       await sim.waitFor(/screen=cards title="Bucks vs Raptors"/)
       return l.replace(/^.*title=/, '')
+    })
+
+    await step('Voice: "cash out" only opens the cash-out screen; "go back" leaves it; nothing is closed', async () => {
+      await armUtterance(stack, 'cash out')
+      await sim.input('long_press', 600)
+      await sim.input('long_press_release', 300)
+      await sim.waitFor(/voice intent=cashout action=cashout/, 10000)
+      await sim.waitFor(/screen=position/)
+      await sleep(1800)
+      await shot(sim, 'voice-cash-out')
+      await armUtterance(stack, 'go back')
+      await sim.input('long_press', 600)
+      await sim.input('long_press_release', 300)
+      await sim.waitFor(/voice intent=back/, 10000)
+      await sim.waitFor(/screen=cards title="Bucks vs Raptors"/)
+    })
+
+    await step('Voice: an unknown market answers "No market found"', async () => {
+      await armUtterance(stack, 'what are the odds on zzyzx quidditch')
+      await sim.input('long_press', 600)
+      await sleep(700)
+      await shot(sim, 'voice-thinking-or-listening')
+      await sim.input('long_press_release', 300)
+      await sim.waitFor(/screen=message title="No market found"/, 10000)
+      await sleep(1500)
+      await shot(sim, 'message-no-market')
+      await sim.input('click', 400)
+      await sim.waitFor(/screen=cards title="Bucks vs Raptors"/)
     })
 
     await step('Voice: "show my portfolio" → paper P/L', async () => {

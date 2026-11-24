@@ -250,7 +250,7 @@ export class PhoneUi {
       <div class="why">${esc(c.reason.label)} · ${esc(this.screenName === 'confirm' ? 'confirming on glasses' : c.kind === 'live' ? 'live now' : c.kind)}</div>
       <div class="q">${esc(m.kind === 'moneyline' ? m.eventTitle : m.question)}</div>
       <div class="odds">${odds}</div>
-      <div class="note">${esc(c.fact)} · ${vol} traded in 24h · <a href="https://polymarket.com/event/${encodeURIComponent(m.eventSlug)}" target="_blank" rel="noopener" style="color:inherit">view on Polymarket</a></div>`
+      <div class="note">${esc(c.fact)}${m.volume24h >= 1000 ? ` · ${vol} traded in 24h` : ''} · <a href="https://polymarket.com/event/${encodeURIComponent(m.eventSlug)}" target="_blank" rel="noopener" style="color:inherit">view on Polymarket</a></div>`
   }
 
   async refresh(): Promise<void> {
@@ -299,7 +299,8 @@ export class PhoneUi {
     const input = this.root.querySelector('#acct-in') as HTMLInputElement
     input.addEventListener('change', async () => {
       const v = input.value.trim()
-      const patch = /^0x[0-9a-fA-F]{40}$/.test(v) ? { walletAddress: v, polymarketHandle: null } : { polymarketHandle: v || null }
+      // An emptied field unlinks the wallet too, not just the handle.
+      const patch = /^0x[0-9a-fA-F]{40}$/.test(v) ? { walletAddress: v, polymarketHandle: null } : v ? { polymarketHandle: v } : { polymarketHandle: null, walletAddress: null }
       const r = await this.api.saveSettings(patch).catch(() => null)
       if (r?.handleResolved === false) this.toast('Username not found publicly · paste your 0x wallet')
       else if (r) this.toast('Saved')

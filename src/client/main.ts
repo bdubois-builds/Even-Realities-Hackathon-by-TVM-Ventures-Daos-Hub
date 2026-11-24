@@ -1,4 +1,4 @@
-import { Api, ApiError, type Health } from './api'
+import { Api, type Health } from './api'
 import { Controller } from './glasses/controller'
 import { Display } from './glasses/display'
 import { connectHost, type GlassesHost } from './glasses/host'
@@ -10,20 +10,13 @@ import { PhoneUi } from './phone/phone'
 const TOKEN_KEY = 'oddsup.session'
 
 async function session(api: Api, host: GlassesHost): Promise<void> {
-  const saved = await host.getItem(TOKEN_KEY)
-  if (saved) {
-    api.setToken(saved)
-    try {
-      await api.settings()
-      return
-    } catch (err) {
-      if (!(err instanceof ApiError && err.status === 401)) throw err
-    }
-  }
   // No Google sign-in (blocked in the WebView) and no account id: an opaque device session.
-  const { token } = await api.session()
-  api.setToken(token)
-  await host.setItem(TOKEN_KEY, token)
+  // Whenever one is issued (first launch, or the backend no longer knows the old one), store it.
+  api.onToken = (t) => void host.setItem(TOKEN_KEY, t)
+  const saved = await host.getItem(TOKEN_KEY)
+  if (saved) api.setToken(saved)
+  // Validates the stored session; a 401 makes the client fetch a new one and repeat the call.
+  await api.settings()
 }
 
 async function main(): Promise<void> {
@@ -57,6 +50,9 @@ async function main(): Promise<void> {
   await ctl.start()
   await phone.refresh()
   await phone.refreshTelegram()
+  // Paper P/L moves with the market: keep the phone's numbers current while it is being looked at.
+  // (Not while the wearer is typing in one of its fields: a refresh redraws them.)
+  setInterval(() => !document.hidden && !(document.activeElement instanceof HTMLInputElement) && void phone.refresh(), 20_000)
   console.log('[oddsup] APP_READY')
   ;(window as unknown as { oddsup?: unknown }).oddsup = { ctl, display, api }
 }

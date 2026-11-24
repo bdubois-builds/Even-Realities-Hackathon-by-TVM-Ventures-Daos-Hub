@@ -1,10 +1,16 @@
 # OddsUp — Polymarket at a glance on Even G2
 
-**Heads Up: Even Realities Hackathon · Track 02 — Crypto & DeFi (Polymarket)**
+**Heads Up: Even Realities Hackathon · Track 02 — Crypto & DeFi (Polymarket), with Telegram in the same flow**
 
-OddsUp puts the one prediction market you care about most on your Even Realities G2 glasses: live odds, the score and a trend curve, at a glance. A paper bet takes one tap on the temple or R1 ring, or a short phrase ("bet ten on the Bucks") plus one confirming tap.
+![The 2026 Champions League final on the G2 display: bet at 13¢, the equalizer, cash out in one tap (real simulator frames, real Polymarket odds)](docs/demo.gif)
 
-![OddsUp on the G2 display (evenhub-simulator)](docs/screenshots/gallery.png)
+OddsUp puts the one prediction market you care about on your Even G2 glasses, at a glance: live odds, the score, and how your paper bet is doing.
+
+- **Read.** It opens straight on *your* market. No dashboard, about eight words on screen.
+- **Write.** One tap on the temple or the R1 ring (or a short phrase, *"bet ten on PSG"*) and one confirming tap places a paper bet. When it has moved your way, the same tap **cashes it out**.
+- **Telegram, both ways.** Swipe to share the bet to your watch party; friends back a side from the group with one button, and you read it on the glasses. When the glasses are off, the goal and the result reach you on Telegram instead.
+
+![OddsUp screens on the G2 display (evenhub-simulator)](docs/screenshots/gallery.png)
 
 > **Paper trading only.** OddsUp never places real orders, never holds funds and does not give financial advice. Market data comes from Polymarket's public, read-only APIs.
 
@@ -21,9 +27,11 @@ OddsUp puts the one prediction market you care about most on your Even Realities
 1. **Launch → straight into your market.** No dashboard. OddsUp ranks every live game deterministically: **your wallet positions → open paper bets → your 30-day taps/bets → your declared topics**, then by volume. It opens the single best live market. If nothing is live, it opens the single top-ranked **signal** card (a market that moved ≥ 2 pts in the last hour).
 2. **One glance = one thing.** Each screen has about 6–8 short words: a title that never truncates (measured with the firmware font), a large percentage with a sport/topic icon, a label-free trend curve, a single fact (live score/clock or the 1h move), and a minimal gesture footer.
 3. **Live.** Real-time odds (CLOB market WebSocket) and scores (Sports WebSocket) arrive through the backend at **≤ 1 update/s per market, only on meaningful change** (≥ 1 pt, a new score/period, or a highlight such as *Touchdown Bengals 17–7*, *Tied 98–98* or *Odds swing ▲9 Raptors*).
-4. **Act in one tap.** Tap → a prefilled **PAPER** confirm screen → tap again to confirm. Swipe changes the amount ($5/$10/$25/$50).
-5. **Or by voice.** Hold the touchpad and say *"put twenty five on the Raptors"*, *"what are the odds on bitcoin"*, *"what's live"* or *"show my portfolio"*. Voice bets always land on the confirm screen and still need one tap.
-6. **Details live on the phone.** The companion view in the same WebView shows a live mirror of the glasses, the paper ledger, P/L, your read-only Polymarket positions, topics and guardrails.
+4. **Act in one tap.** Tap → a prefilled **PAPER** confirm screen → tap again to confirm. On that screen ▲ changes the amount ($5/$10/$25/$50) and ▼ changes the side, so every choice is one swipe away without a word.
+5. **Or by voice.** Hold the touchpad and say *"put twenty five on the Raptors"*, *"what are the odds on bitcoin"*, *"cash out"*, *"what's live"* or *"show my portfolio"*. Voice only ever prefills a confirm screen; the tap is always yours.
+6. **Follow your bet, close it in one tap.** Once you hold a paper bet, that game's fact line ends with how you are doing (*66' · 1–1 · You ▲$11.20*) and the tap becomes **Cash out**: one screen with what you get now, one tap to take it. If you let it run, the result arrives by itself when the market resolves (*Paper bet won +$10.41*), on the glasses or, if they are off, on Telegram.
+7. **Telegram is the social half.** Share a bet, a cash-out or a win to your watch-party group with one swipe. Friends back a side from Telegram with one button and you read *"@gooner: $10 on Arsenal"* on the card. See [Telegram companion](#telegram-companion).
+8. **Details live on the phone.** The companion view in the same WebView shows a live mirror of the glasses, the paper ledger, P/L, your read-only Polymarket positions, topics and guardrails.
 
 ## Demo: the 2026 Champions League final, PSG vs Arsenal
 
@@ -38,11 +46,15 @@ This replays **Paris Saint-Germain vs Arsenal (30 May 2026)** from Polymarket's 
 | Moment | On the glasses |
 |---|---|
 | Kickoff | **PSG 40%** · 5' · 0–0, with the split bar showing PSG / draw / Arsenal |
-| 6' | **Goal Arsenal 0–1** (Havertz). At the next minute mark the market reprices: PSG **25%** ▼15 |
-| Voice bet | *"bet ten on PSG"* → PAPER confirm at the live price → one tap → swipe ▼ **shares it to the Telegram watch party** |
-| 65' | **Goal PSG 1–1** (Dembélé, penalty), then PSG back up to **27%** ▲14 |
-| Extra time + penalties | Swipe ▼ to *UEFA Champions League Winner*: the shootout swings it 57 → 51 → 74 → 49 → … |
-| ~19:01 UTC | **PSG >99% · Final 1–1 (4–3 pens)** |
+| 6' | **GOAL · Arsenal 0–1** (Havertz) takes over the curve for a moment. A friend who backed Arsenal and has no glasses on gets it on Telegram |
+| Voice bet | *"bet ten on PSG"* → PAPER confirm *PSG to win in 90'* → one tap → swipe ▼ **shares it to the Telegram watch party** → the friend taps **Arsenal · $10** in the group → *"@gooner: $10 on Arsenal"* on the glasses |
+| 62' | PSG down to **13%**. Tap, tap: **$10 on PSG at 13¢**. The card now reads *62' · 0–1 · You $0.00* and its tap says **Cash out** |
+| 65' | **GOAL · PSG 1–1** (Dembélé, penalty). A minute later the market reprices: PSG **27%** ▲14, *You ▲$11.20* |
+| Cash out | Tap → *Cash out PSG? +$11.20 · you get now $21.20* → tap → **Cashed out +$11.20** → swipe ▼ to post it to the watch party |
+| Extra time + penalties | Swipe ▼ to *UEFA Champions League Winner*, paper-bet PSG, and watch the shootout swing it 57 → 51 → 74 → 49 → … |
+| ~19:01 UTC | **FINAL · 1–1 (4–3 pens)**, then **Paper bet won** with the amount |
+
+The 90-minute market really did resolve as a draw on Polymarket (PSG won on penalties), which is why the confirm screen says *to win in 90'* and why the trophy is a separate market.
 
 To start at a specific moment, set `DEMO_START_MIN` (minutes after kickoff): 84 is just before the equalizer, and 170 is the penalty shootout. `REPLAY_SPEED` accelerates the replay. **⟲ Restart replay** on the phone companion jumps back to that minute with an empty paper ledger and keeps the device session and Telegram link, for retakes when filming. With `DEMO_START_MIN=84`, a linked user who closes the app gets the *Goal PSG 1–1* alert on Telegram about 3 minutes later.
 
@@ -50,14 +62,16 @@ The odds are real minute-by-minute data. Polymarket keeps no live-score history,
 
 ## Screens & gestures
 
-| Gesture (temples **or** R1 ring) | On a card | Lists / menu | Confirm screen |
-|---|---|---|---|
-| **Swipe ▼** | next live game / card | move selection | larger amount |
-| **Swipe ▲** | previous card; on the first card **opens the Menu** | move selection | smaller amount |
-| **Tap ●** | bet (opens prefilled PAPER confirm) | select | **confirm the paper bet** |
-| **Double tap ●●** | back; on the launch card → system exit dialog | back | cancel |
-| **Hold** | push-to-talk (release sends, max 10 s) | push-to-talk | push-to-talk |
-| **Firmware menu** | Ask · Now · Live · Signals · Topics · Portfolio (also registered as the G2 contextual menu) | | |
+| Gesture (temples **or** R1 ring) | On a card | Lists / menu | Confirm screen | Cash-out screen |
+|---|---|---|---|---|
+| **Swipe ▼** | next live game / card | move selection | next **side** (PSG → Draw → Arsenal) | bet more |
+| **Swipe ▲** | previous card; on the first card **opens the Menu** | move selection | next **amount** ($5 → $10 → $25 → $50) | |
+| **Tap ●** | paper bet (opens the prefilled confirm), or **cash out** when you hold one | select | **confirm the paper bet** | **cash out** |
+| **Double tap ●●** | back; on the launch card → system exit dialog | back | cancel | back |
+| **Hold** | push-to-talk (release sends, max 10 s) | push-to-talk | push-to-talk | push-to-talk |
+| **Firmware menu** | Ask · Now · Live · Signals · Topics · Portfolio (also registered as the G2 contextual menu) | | | |
+
+The footer on each screen names only the gestures that do something there.
 
 | | | |
 |---|---|---|
@@ -105,9 +119,10 @@ flowchart LR
   HUB -. DEMO_MODE=replay .-> REP
 ```
 
-- **The client talks only to the OddsUp backend.** Polymarket, STT and LLM calls all happen server-side, no API key ever ships in the WebView (checked on the built bundle), and there is no Google sign-in: the app gets an opaque device session, optionally linked to the Even account UID.
-- **One app on screen at a time.** On `FOREGROUND_EXIT` all glasses draws, the mic and the live stream pause. On `FOREGROUND_ENTER` the current screen's data is re-fetched and drawn **once**. There are no background alerts on the glasses; while the app is away, opted-in alerts go to [Telegram](#telegram-companion) instead.
+- **The client talks only to the OddsUp backend.** Polymarket, STT and LLM calls all happen server-side, no API key ever ships in the WebView (checked on the built bundle), and there is no Google sign-in. The app gets an opaque device session; the token stored on the device is the only credential, and no account id is sent or trusted.
+- **One app on screen at a time.** On `FOREGROUND_EXIT` all glasses draws, the mic and the live stream stop. On `FOREGROUND_ENTER` the current screen is re-fetched and drawn **once** (a paper bet that settled meanwhile is what that one redraw shows). There are no background alerts on the glasses; while the app is away, opted-in alerts go to [Telegram](#telegram-companion) instead.
 - **Paper only.** No order endpoints, signing or trading SDKs exist in the codebase. The Polymarket HTTP helper refuses `/order` paths and unknown hosts.
+- **Settled by Polymarket's own resolution.** A paper bet closes when you cash it out, or when its market resolves: the backend reads the market's resolution by `conditionId` (won, lost, or void with a refund), so results survive a restart and never depend on a price guess.
 
 | Path | What |
 |---|---|
@@ -189,14 +204,15 @@ Enter your Polymarket username or `0x…` proxy wallet in the phone companion. I
 
 ![Telegram cards rendered by the bot: an away alert for an Arsenal fan, a shared PSG paper bet, a /odds reply](docs/screenshots/telegram/gallery-telegram.png)
 
-The glasses only draw while OddsUp is on screen. Telegram covers what happens around that:
+Telegram is the other half of OddsUp, in both directions: the glasses write to it, read from it, and hand over to it when they are off.
 
 | | |
 |---|---|
 | **Pair in one tap** | Phone companion → **Connect Telegram** opens `t.me/<bot>?start=<code>` (6-character code, 10-minute TTL, single use). No sign-in, and no copy-pasting chat ids. |
-| **Alerts while the glasses are away** | Only when the app is off the glasses (no open live stream, or `FOREGROUND_EXIT`), and only for markets you hold (wallet position or open paper bet). You get goals, big swings (≥ 8 pts) and final results as an image card that features **your** side, plus your paper position. One alert per game per `ALERT_COOLDOWN_SEC`; **🔕 Mute this game** silences it for 2 h. |
-| **Share to the watch party** | On the paper receipt, swipe ▼ (or say *"share it"*) to post a PAPER bet card to the group set with `/watchparty`, or to your DM. |
-| **Commands** | `/odds <team or topic>`, `/live`, `/portfolio`, `/alerts on\|off`, `/watchparty` (in a group), `/unlink`, `/help`. They work for friends without glasses too. |
+| **Write: share from the glasses** | On a paper receipt, a cash-out or a result, swipe ▼ (or say *"share it"*) to post the card to the group set with `/watchparty`, or to your DM. |
+| **Read: the watch party on the glasses** | Every shared bet and every `/odds` card carries one paper button per outcome (**PSG · $10 / Draw · $10 / Arsenal · $10**). A friend taps one in Telegram, with or without glasses or an account: their paper bet is placed under their own guardrails, the group sees `🎯 @gooner: PAPER $10 on Arsenal at 61¢ · against @psgfan`, and the wearer reads **"@gooner: $10 on Arsenal"** on that game's card. `/leaderboard` ranks the party's paper P/L. |
+| **Hand over: alerts while the glasses are away** | Only when the app is off the glasses (no open live stream, or `FOREGROUND_EXIT`), and only for markets you hold (wallet position or open paper bet). Goals, big swings (≥ 8 pts) and results arrive as an image card that features **your** side. A goal always gets through, once; swings share a per-game cool-down (`ALERT_COOLDOWN_SEC`); **🔕 Mute this game** silences it for 2 h. When a bet settles you get **🏆 Your paper bet won** (or lost) with the numbers, not a generic final score. |
+| **Commands** | `/odds <team or topic>`, `/live`, `/portfolio`, `/leaderboard`, `/alerts on\|off`, `/watchparty` (in a group), `/unlink`, `/help`. They work for friends without glasses too. |
 
 **Set it up (5 minutes):**
 1. In Telegram, message **@BotFather** → `/newbot` → pick a name and a username ending in `bot`. Copy the token it gives you.
@@ -206,19 +222,24 @@ The glasses only draw while OddsUp is on screen. Telegram covers what happens ar
 
 For a deployed backend, set `TELEGRAM_WEBHOOK_SECRET` and register `https://<backend>/v1/telegram/webhook/<secret>` with the Bot API `setWebhook`.
 
-**Privacy:** the token and every Bot API call stay on the backend (checked on the built bundle). The database stores only chat ids, usernames and preferences, never message contents. Errors never include the token, and logs carry only command names. `npm run e2e:final` checks it end to end against a fake Bot API ([captured messages](docs/screenshots/telegram/messages.md)): the wearer bets and shares from the glasses, and a friend without glasses gets the goal alert for their own Arsenal bet.
+**Privacy and safety:** the token and every Bot API call stay on the backend (checked on the built bundle). The database stores only chat ids, usernames and preferences, never message contents. Errors never include the token, logs carry only command names, and the webhook secret is masked in every log line. A button tap in Telegram is an explicit confirmation of exactly the side and amount written on the button, and it goes through the same quote, cool-down and daily-cap checks as a tap on the glasses. Commands addressed to another bot are ignored, and one recipient blocking the bot never costs the others their alert.
+
+`npm run e2e:final` checks all of it end to end against a fake Bot API ([captured messages](docs/screenshots/telegram/messages.md)): the wearer bets and shares from the glasses, a friend without glasses gets the goal alert for their own bet, backs Arsenal from the group, and that line shows up on the wearer's glasses.
 
 ## Guardrails (paper)
 
 | | |
 |---|---|
-| Explicit confirm | Only `confirmation: "tap"`, sent by the confirm-screen tap handler, places a bet. Voice never auto-places. |
+| Explicit confirm | Only `confirmation: "tap"`, sent by the confirm-screen tap handler, places a bet. Voice never auto-places. The same holds for closing one: cash-out is a quote plus one tap. |
+| Seen before confirmed | A confirm or cash-out screen takes its tap only once it has been fully drawn on the glasses. A second tap already on its way cannot confirm a screen the wearer has not seen. |
 | Daily cap | $100 paper per UTC day (users can only lower it) |
 | Max per bet | $50 (min $1) |
-| Cool-down | 20 s between bets (users can only raise it) |
+| Cool-down | 20 s between bets (users can only raise it). When it has passed, the same bet is one tap away again |
 | Quote TTL | 30 s; single-use |
 | Price re-check | If odds moved > 5 pts since the quote, it re-quotes and asks for one more tap |
-| PAPER label | Shown on every bet screen (confirm, receipt, blocked, portfolio) |
+| Fresh prices only | A market Polymarket stopped listing (finished, resolved, delisted) cannot be quoted, bet on or cashed out: it settles from its resolution instead |
+| PAPER label | On every bet screen (confirm, cash-out, receipt, result, blocked, portfolio), and the card's tap reads **● Paper bet** before any tap |
+| Abuse limits | New sessions and voice commands are rate-limited; demo controls answer the local machine only |
 
 ## Verification
 
@@ -246,9 +267,9 @@ The E2E harness (`e2e/sim.ts`) starts the backend in replay mode, Vite, Xvfb (if
 Fixtures were captured on 2026-11-24 from the public APIs (`npm run fixtures:capture`, `npm run fixtures:record`):
 
 - `fixtures/gamma/live-events.json`: live games from `GET /events/keyset?live=true` (NBA, NFL, NHL), trimmed to the fields OddsUp reads.
-- `fixtures/gamma/top-events.json`: the top 50 events by 24h volume (signal candidates).
+- `fixtures/gamma/top-events.json`: the top events by 24h volume (signal candidates), 39 after trimming sub-events.
 - `fixtures/clob/price-history.json`: `GET /prices-history` for 120 outcome tokens, ending exactly where the replay starts.
-- `fixtures/replay/live-replay.json`: a **10-minute recording of the real market and sports WebSockets** (6,333 events), compacted to top-of-book mids and score changes. Bucks vs Raptors goes 52% → 38% (tied 98–98) → 86% (109–102).
+- `fixtures/replay/live-replay.json`: a **10-minute recording of the real market and sports WebSockets** (6,333 events), compacted to top-of-book mids and score changes. Bucks vs Raptors goes 52% → 38% (tied 98–98) and back above 80% as the Bucks pull away.
 - `fixtures/data-api/positions-demo.json`: demo persona in the exact Data API v2 `/v2/positions` shape. The markets and tokens are real; the wallet and sizes are synthetic.
 
 Note: the live Sports WebSocket payload is keyed by `gameId` with `homeTeam`/`awayTeam`/`leagueAbbreviation`, not the `slug` shown in the AsyncAPI docs. OddsUp maps it via Gamma's `event.gameId`.
@@ -259,19 +280,22 @@ Everything in this repository was written during the build week (Nov 23–29, 20
 
 ## Demo video script (≤ 3 min)
 
-1. **0:00** `npm run demo` and the simulator: OddsUp opens straight on **Bucks vs Raptors** ("in your Polymarket wallet"). The phone mirror shows the same.
-2. **0:20** Swipe ▼ through live games, then ▲ back. ▲ on the first card opens the Menu.
-3. **0:45** Live: the replay plays the real Q4 swing. Watch the curve breathe and the fact flip to *Tied 98–98*, then *Odds swing ▲9*.
-4. **1:15** Tap → PAPER confirm ($10 on Bucks, price, payout if right) → swipe to $25 → tap → ✓ *Paper bet placed*. Tap again → **cool-down** guardrail.
-5. **1:45** Hold: *"put twenty five dollars on the Raptors"* → prefilled confirm → one tap. Then *"what are the odds on bitcoin"* gives an answer card.
-6. **2:20** Phone: paper P/L, ledger, read-only wallet, topics, guardrails.
-7. **2:40** `DEMO_SCENARIO=nolive`: nothing live → the top signal card.
+The story is one evening with the Champions League final (`DEMO_START_MIN=84 npm run demo:final`); the glasses view is the simulator, shown next to first-person footage.
+
+1. **0:00** On the couch, the final on TV, Arsenal up 0–1. A tap on the temple: OddsUp opens straight on **PSG vs Arsenal** (*62' · 0–1*, PSG **13%**). No menu, no search.
+2. **0:15** *"Bet ten on PSG"* → PAPER confirm (*PSG to win in 90'*, 13¢, pays $76.92) → one tap. The card now ends with *You $0.00* and its tap reads **Cash out**. Swipe ▼ on the receipt: shared to the watch party.
+3. **0:40** In Telegram a friend taps **Arsenal · $10** under the card. On the glasses: *"@gooner: $10 on Arsenal"*.
+4. **0:55** The doorbell. Double tap, the app closes, the glasses go dark: nothing draws in the background.
+5. **1:10** On the phone, Telegram: **⚽ Goal PSG 1–1** with the card and *Your paper: $10 on PSG at 13¢*.
+6. **1:30** Back on the couch, one tap: one redraw, *66' · 1–1 · You ▲$11.20*. Tap → *Cash out PSG? +$11.20* → tap → **Cashed out**. Swipe ▼: the watch party sees it.
+7. **2:05** The same flow full-screen in the simulator, plus *"what's live"*, *"show my portfolio"*, the cool-down guardrail and the phone companion (ledger, guardrails, Telegram card).
+8. **2:35** The shootout on the trophy market: **FINAL · 1–1 (4–3 pens)**, then **Paper bet won**.
 
 ## Feature requests for the APIs we used
 
 1. **Polymarket Sports WS:** include the Gamma `event.slug`/`id` (or token IDs) in each message. Today it's `gameId` plus team abbreviations, and the docs describe a `slug` field that isn't sent.
 2. **Polymarket profiles:** an exact `username → proxyWallet` lookup. `public-search` is fuzzy, and some handles don't resolve.
-3. **Polymarket CLOB:** server-side downsampling for `/prices-history` (e.g. `points=48`), for small-screen sparklines.
+3. **Telegram Bot API:** let a bot send one private message to a user who tapped its inline button in a group (a one-shot, user-initiated grant). A friend who backs a side in the watch party cannot get their own result in private today unless they first open the bot and press Start.
 4. **Even Hub SDK:** text alignment (centre/right) and a second font size for text containers. We pad with measured spaces today.
 5. **evenhub-simulator automation:** endpoints to emit `FOREGROUND_ENTER/EXIT` and to inject PCM audio, so voice and lifecycle flows can be tested without a mic.
 
