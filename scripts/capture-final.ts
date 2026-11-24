@@ -24,30 +24,70 @@ interface Timeline {
   kickoff: string
   end: string
   periods: Array<{ period: string; start: string; clock?: string }>
-  goals: Array<{ at: string; score: string; team: string }>
+  goals: Array<{ at: string; score: string; team: string; scorer?: string }>
+  /** Score shown once the match is over, e.g. "1-1 (4-3 pens)". */
+  finalScore?: string
   result: string
 }
 
 const DEFAULT_TIMELINE: Timeline = {
-  _note:
-    'Polymarket keeps no score history, so these times are ESTIMATED from the 1-minute odds (goal = one-minute jump; full time = draw market reaching ~100%; shootout = trophy swings). Edit them to the broadcast clock and re-run `npx tsx scripts/capture-final.ts`. Times are UTC (Paris = UTC+2 in May).',
-  kickoff: '2026-05-30T16:00:00Z',
-  end: '2026-05-30T19:01:30Z',
+  _note: "Goal minutes and shootout from match reports (ESPN, TheScore, Ligue 1: Havertz 6', Dembélé pen 65', PSG win 4-3 on penalties). Kickoff 16:00 UTC (18:00 Paris). Half-time, full time and extra-time boundaries are ESTIMATED from the 1-minute Polymarket odds (full time = draw market reaching ~100%; shootout = trophy swings). Edit and re-run `npm run fixtures:final`.",
+  kickoff: "2026-05-30T16:00:00Z",
+  end: "2026-05-30T19:01:30Z",
   periods: [
-    { period: '1H', start: '2026-05-30T16:00:00Z', clock: '00:00' },
-    { period: 'HT', start: '2026-05-30T16:47:30Z' },
-    { period: '2H', start: '2026-05-30T17:09:30Z', clock: '45:00' },
-    { period: 'FT', start: '2026-05-30T18:00:30Z' },
-    { period: 'ET1', start: '2026-05-30T18:06:00Z', clock: '90:00' },
-    { period: 'ETHT', start: '2026-05-30T18:22:00Z' },
-    { period: 'ET2', start: '2026-05-30T18:24:00Z', clock: '105:00' },
-    { period: 'PEN', start: '2026-05-30T18:46:00Z' },
+    {
+      "period": "1H",
+      "start": "2026-05-30T16:00:00Z",
+      "clock": "00:00"
+    },
+    {
+      "period": "HT",
+      "start": "2026-05-30T16:48:00Z"
+    },
+    {
+      "period": "2H",
+      "start": "2026-05-30T17:07:30Z",
+      "clock": "45:00"
+    },
+    {
+      "period": "FT",
+      "start": "2026-05-30T18:00:30Z"
+    },
+    {
+      "period": "ET1",
+      "start": "2026-05-30T18:06:00Z",
+      "clock": "90:00"
+    },
+    {
+      "period": "ETHT",
+      "start": "2026-05-30T18:22:00Z"
+    },
+    {
+      "period": "ET2",
+      "start": "2026-05-30T18:24:00Z",
+      "clock": "105:00"
+    },
+    {
+      "period": "PEN",
+      "start": "2026-05-30T18:46:00Z"
+    }
   ],
   goals: [
-    { at: '2026-05-30T16:06:20Z', score: '0-1', team: 'Arsenal' },
-    { at: '2026-05-30T17:26:20Z', score: '1-1', team: 'PSG' },
+    {
+      "at": "2026-05-30T16:05:40Z",
+      "score": "0-1",
+      "team": "Arsenal",
+      "scorer": "Havertz 6'"
+    },
+    {
+      "at": "2026-05-30T17:27:00Z",
+      "score": "1-1",
+      "team": "PSG",
+      "scorer": "Dembélé 65' (pen)"
+    }
   ],
-  result: 'PSG win on penalties (Champions League Winner market resolves PSG at ~19:01 UTC)',
+  finalScore: "1-1 (4-3 pens)",
+  result: "PSG win 4-3 on penalties"
 }
 
 const ts = (iso: string) => Date.parse(iso)
@@ -136,7 +176,7 @@ async function main() {
     const clockStart = cur.clock ? Number(cur.clock.split(':')[0]) * 60_000 : 0
     const elapsed = cur.clock ? mmss(clockStart + (t - cur.at)) : ''
     const ended = t >= ts(tl.end)
-    return { score: scoreAt(t), period: ended ? 'FT' : cur.period, elapsed: ended ? '' : elapsed, live: !ended, ended }
+    return { score: ended && tl.finalScore ? tl.finalScore : scoreAt(t), period: ended ? 'FT' : cur.period, elapsed: ended ? '' : elapsed, live: !ended, ended }
   }
   const tickTimes = new Set<number>()
   for (let t = t0; t <= end; t += 20_000) tickTimes.add(t)

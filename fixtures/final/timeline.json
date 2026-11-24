@@ -1,5 +1,5 @@
 {
-  "_note": "Polymarket keeps no score history, so these times are ESTIMATED from the 1-minute odds (goal = one-minute jump; full time = draw market reaching ~100%; shootout = trophy swings). Edit them to the broadcast clock and re-run `npx tsx scripts/capture-final.ts`. Times are UTC (Paris = UTC+2 in May).",
+  "_note": "Goal minutes and shootout from match reports (ESPN, TheScore, Ligue 1: Havertz 6', Dembélé pen 65', PSG win 4-3 on penalties). Kickoff 16:00 UTC (18:00 Paris). Half-time, full time and extra-time boundaries are ESTIMATED from the 1-minute Polymarket odds (full time = draw market reaching ~100%; shootout = trophy swings). Edit and re-run `npm run fixtures:final`.",
   "kickoff": "2026-05-30T16:00:00Z",
   "end": "2026-05-30T19:01:30Z",
   "periods": [
@@ -10,11 +10,11 @@
     },
     {
       "period": "HT",
-      "start": "2026-05-30T16:47:30Z"
+      "start": "2026-05-30T16:48:00Z"
     },
     {
       "period": "2H",
-      "start": "2026-05-30T17:09:30Z",
+      "start": "2026-05-30T17:07:30Z",
       "clock": "45:00"
     },
     {
@@ -42,15 +42,18 @@
   ],
   "goals": [
     {
-      "at": "2026-05-30T16:06:20Z",
+      "at": "2026-05-30T16:05:40Z",
       "score": "0-1",
-      "team": "Arsenal"
+      "team": "Arsenal",
+      "scorer": "Havertz 6'"
     },
     {
-      "at": "2026-05-30T17:26:20Z",
+      "at": "2026-05-30T17:27:00Z",
       "score": "1-1",
-      "team": "PSG"
+      "team": "PSG",
+      "scorer": "Dembélé 65' (pen)"
     }
   ],
-  "result": "PSG win on penalties (Champions League Winner market resolves PSG at ~19:01 UTC)"
+  "finalScore": "1-1 (4-3 pens)",
+  "result": "PSG win 4-3 on penalties"
 }

@@ -172,7 +172,7 @@ export function gameHighlight(m: Market, prev: GameState | null, next: GameState
   const a = parseScore(prev?.score)
   const b = parseScore(next.score)
   const pretty = prettyScore(next.score)
-  if (next.ended && !prev?.ended) return `Final ${pretty}${prev?.period === 'PEN' ? ' · pens' : ''}`.trim()
+  if (next.ended && !prev?.ended) return `Final ${pretty}${prev?.period === 'PEN' && !/pen/i.test(pretty) ? ' · pens' : ''}`.trim()
   if (prev && prev.period !== next.period && next.period) {
     const p = next.period
     if (/^(HT|Half)/i.test(p)) return `Halftime ${pretty}`

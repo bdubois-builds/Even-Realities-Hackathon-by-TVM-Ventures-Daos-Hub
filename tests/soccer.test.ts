@@ -89,7 +89,7 @@ describe('soccer 1X2 (UCL final PSG vs Arsenal, real Polymarket legs)', () => {
     expect(hl).toContain('Goal Arsenal 0–1')
     expect(hl).toContain('Goal PSG 1–1')
     expect(hl.some((h) => h.startsWith('Penalties'))).toBe(true)
-    expect(hl).toContain('Final 1–1 · pens')
+    expect(hl).toContain('Final 1–1 (4–3 pens)')
     const trophy = store.get('33506-ml')!
     expect(trophy.outcomes[0]!.label).toBe('PSG')
     expect(trophy.outcomes[0]!.price).toBeGreaterThan(0.99)

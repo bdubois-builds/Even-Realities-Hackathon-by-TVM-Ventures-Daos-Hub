@@ -38,15 +38,15 @@ This replays **Paris Saint-Germain vs Arsenal (30 May 2026)** from Polymarket's 
 | Moment | On the glasses |
 |---|---|
 | Kickoff | **PSG 40%** · 5' · 0–0, with the split bar showing PSG / draw / Arsenal |
-| ~7' | **Goal Arsenal 0–1**. At the next minute mark the market reprices: PSG **25%** ▼15 |
+| 6' | **Goal Arsenal 0–1** (Havertz). At the next minute mark the market reprices: PSG **25%** ▼15 |
 | Voice bet | *"bet ten on PSG"* → PAPER confirm at 25¢ (pays $40 if right) → one tap |
-| ~62' | **Goal PSG 1–1**, then PSG back up to **21%** ▲9 |
+| 65' | **Goal PSG 1–1** (Dembélé, penalty), then PSG back up to **27%** ▲14 |
 | Extra time + penalties | Swipe ▼ to *UEFA Champions League Winner*: the shootout swings it 57 → 51 → 74 → 49 → … |
-| ~19:01 UTC | **PSG >99% · Final 1–1 · pens** |
+| ~19:01 UTC | **PSG >99% · Final 1–1 (4–3 pens)** |
 
 To start at a specific moment, set `DEMO_START_MIN` (minutes after kickoff): 84 is just before the equalizer, and 170 is the penalty shootout. `REPLAY_SPEED` accelerates the replay.
 
-The odds are real minute-by-minute data. Polymarket keeps no live-score history, so the match clock and goal times come from [`fixtures/final/timeline.json`](fixtures/final/timeline.json). It is estimated from the odds (a goal shows up as a one-minute jump); edit it to the broadcast clock and run `npm run fixtures:final`. Soccer support also works in live mode, because Polymarket's per-result Yes/No legs are combined into one **PSG · Draw · Arsenal** card (`combinedMoneyline`). `npm run e2e:final` checks the three segments in the simulator.
+The odds are real minute-by-minute data. Polymarket keeps no live-score history, so the match clock comes from [`fixtures/final/timeline.json`](fixtures/final/timeline.json). The goal minutes and shootout result come from match reports (Havertz 6', Dembélé pen 65', PSG win 4–3 on penalties). The half-time, full-time and extra-time boundaries are estimated from the odds. Edit the file and run `npm run fixtures:final` to adjust. Soccer support also works in live mode, because Polymarket's per-result Yes/No legs are combined into one **PSG · Draw · Arsenal** card (`combinedMoneyline`). `npm run e2e:final` checks the three segments in the simulator.
 
 ## Screens & gestures
 
