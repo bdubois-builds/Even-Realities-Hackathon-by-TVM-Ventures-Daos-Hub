@@ -1,0 +1,265 @@
+import { cents, money } from '../../shared/format'
+import { CHIP_BOX, CURVE_BOX, FACT_BOX, FACT_MAX_PX, FOOT_BOX, FULL_MAX_PX, HERO_BOX, PAD, SCREEN_H, SCREEN_W, TITLE_BOX, TITLE_MAX_PX } from '../../shared/layout'
+import type { Gray4 } from '../../shared/render/canvas'
+import { barsScene, blockedScene, curveScene, heroScene, micScene, pnlScene, quoteScene, receiptScene, stakeScene } from '../../shared/render/scenes'
+import { fitFirst, fits, textWidth, wordFit } from '../../shared/title'
+import { TOPIC_LABEL } from '../../shared/topics'
+import type { Card, GuardrailBlock, PaperBet, PaperQuote, PortfolioSummary, Topic } from '../../shared/types'
+import { TOPICS } from '../../shared/types'
+import type { ImageFrame, Page } from './display'
+import type { MenuItem, TextSpec } from './host'
+
+// Every glasses screen = one thing + ~6–8 short words, built on a fixed grid:
+//   title (bright) · chip · hero image | curve image · one fact · gesture footer (dim)
+
+export const MENU_ITEMS: MenuItem[] = [
+  { id: 1, name: 'Ask' },
+  { id: 2, name: 'Now' },
+  { id: 3, name: 'Live' },
+  { id: 4, name: 'Signals' },
+  { id: 5, name: 'Topics' },
+  { id: 6, name: 'Portfolio' },
+]
+export const MENU_LIST = ['♪  Ask', '●  Now', '▶  Live', '▲  Signals', '★  Topics', '$  Portfolio']
+
+// Gesture glyphs (all in the firmware font): ● tap · ●● double tap · ▲ ▼ swipe.
+export const G = { tap: '●', double: '●●', up: '▲', down: '▼' }
+
+const ID = { evt: 1, title: 2, chip: 3, fact: 4, foot: 5, hero: 6, curve: 7, center: 8, list: 9 } as const
+
+const SPACE_W = textWidth(' ') || 5
+
+/** Pad with spaces so `text` sits centred in `innerW` px (firmware text is left-aligned). */
+export function centered(text: string, innerW: number): string {
+  const w = textWidth(text)
+  const n = Math.max(0, Math.floor((innerW - w) / 2 / SPACE_W))
+  return ' '.repeat(n) + text
+}
+
+/** Left text + right text on one line, right-aligned by space padding. */
+export function spread(left: string, right: string, innerW: number): string {
+  const gap = innerW - textWidth(left) - textWidth(right)
+  if (gap < SPACE_W * 2) return left
+  return left + ' '.repeat(Math.floor(gap / SPACE_W)) + right
+}
+
+function evt(): TextSpec {
+  return { id: ID.evt, name: 'evt', x: 0, y: 0, w: SCREEN_W, h: SCREEN_H, z: 1, content: ' ', capture: true }
+}
+function title(content: string): TextSpec {
+  return { id: ID.title, name: 'title', ...box(TITLE_BOX), z: 10, content: fits(content, TITLE_MAX_PX) ? content : wordFit(content, TITLE_MAX_PX), color: 4, padding: PAD }
+}
+function chip(content: string, bright = false): TextSpec {
+  const inner = CHIP_BOX.w - 2 * 3
+  return {
+    id: ID.chip,
+    name: 'chip',
+    ...box(CHIP_BOX),
+    z: 11,
+    content: centered(content, inner),
+    color: bright ? 4 : 3,
+    border: 1,
+    borderColor: bright ? 10 : 6,
+    radius: 8,
+    padding: 2,
+  }
+}
+function fact(content: string, color = 3): TextSpec {
+  // Never truncate with an ellipsis; keep leading spaces (used for centring) when the line fits.
+  return { id: ID.fact, name: 'fact', ...box(FACT_BOX), z: 12, content: fits(content, FACT_MAX_PX) ? content : wordFit(content.trim(), FACT_MAX_PX), color, padding: PAD }
+}
+function foot(content: string): TextSpec {
+  return { id: ID.foot, name: 'foot', ...box(FOOT_BOX), z: 13, content, color: 1, padding: PAD }
+}
+function img(id: number, name: string, b: { x: number; y: number; w: number; h: number }, frame: Gray4, key: string, z: number): ImageFrame {
+  return { id, name, x: b.x, y: b.y, w: b.w, h: b.h, z, frame, key }
+}
+function box(b: { x: number; y: number; w: number; h: number }) {
+  return { x: b.x, y: b.y, w: b.w, h: b.h }
+}
+const CENTER_BOX = { x: (SCREEN_W - 288) / 2, y: HERO_BOX.y, w: 288, h: 144 }
+
+export function pageDots(index: number, total: number): string {
+  if (total <= 1) return ''
+  if (total > 7) return `${index + 1}/${total}`
+  return Array.from({ length: total }, (_, i) => (i === index ? '●' : '○')).join(' ')
+}
+
+export interface CardView {
+  card: Card
+  index: number
+  total: number
+  curve: number[]
+  pulse: number
+  /** Temporary highlight replacing the fact (e.g. "Bucks lead 101–98"). */
+  highlight: string | null
+  delta: number | null
+  root: boolean
+}
+
+export function cardPage(v: CardView): Page {
+  const c = v.card
+  const m = c.market
+  const p = m.outcomes[c.focus]?.price ?? 0
+  const chipText = c.kind === 'live' && m.live ? '● LIVE' : m.ended ? 'FINAL' : c.kind === 'answer' ? 'ASK' : 'TREND'
+  const hints = `${G.tap} Bet   ${G.down} Next   ${G.up} ${v.root && v.index === 0 ? 'Menu' : 'Back'}`
+  const heroKey = `${m.icon}|${Math.round(p * 100)}|${c.heroLabel}|${v.delta != null ? Math.round(v.delta * 100) : ''}`
+  const curveKey = `${v.curve.length}|${v.curve.slice(-3).join(',')}|${v.pulse}`
+  return {
+    layout: 'card',
+    texts: [
+      evt(),
+      title(c.title),
+      chip(chipText, Boolean(v.highlight)),
+      fact(v.highlight ?? c.fact, v.highlight ? 4 : 3),
+      foot(spread(hints, pageDots(v.index, v.total), FULL_MAX_PX)),
+    ],
+    images: [
+      img(ID.hero, 'hero', HERO_BOX, heroScene({ p, label: c.heroLabel, icon: m.icon, delta: v.delta }), heroKey, 2),
+      img(ID.curve, 'curve', CURVE_BOX, curveScene({ points: v.curve, pulse: v.pulse }), curveKey, 3),
+    ],
+    menu: MENU_ITEMS,
+  }
+}
+
+export const STAKES = [5, 10, 25, 50]
+
+export function stakeSelector(stake: number): string {
+  return STAKES.map((s) => (s === stake ? `[$${s}]` : `$${s}`)).join('   ')
+}
+
+export function confirmTitle(q: PaperQuote, card: Card): string {
+  const m = card.market
+  if (m.kind === 'moneyline') return fitFirst([`${q.outcomeLabel} to win`, q.outcomeLabel], TITLE_MAX_PX)
+  return fitFirst([`${q.outcomeLabel} · ${card.title}`, card.title], TITLE_MAX_PX)
+}
+
+export function confirmPage(q: PaperQuote, card: Card, note: string | null): Page {
+  return {
+    layout: 'confirm',
+    texts: [
+      evt(),
+      title(confirmTitle(q, card)),
+      chip('PAPER', true),
+      fact(note ?? stakeSelector(q.stake), note ? 4 : 3),
+      foot(`${G.tap} Confirm   ${G.up}${G.down} Amount   ${G.double} Cancel`),
+    ],
+    images: [
+      img(ID.hero, 'hero', HERO_BOX, stakeScene(q.stake, q.outcomeLabel), `stake|${q.stake}|${q.outcomeLabel}`, 2),
+      img(ID.curve, 'curve', CURVE_BOX, quoteScene(q.price, q.payout), `quote|${q.price}|${q.payout}`, 3),
+    ],
+    menu: MENU_ITEMS,
+  }
+}
+
+export function receiptPage(b: PaperBet, pulse: number): Page {
+  return {
+    layout: 'center',
+    texts: [
+      evt(),
+      title('Paper bet placed'),
+      chip('PAPER', true),
+      fact(centered(`${money(b.stake)} on ${b.outcomeLabel} at ${cents(b.price)}`, FACT_MAX_PX)),
+      foot(`${G.tap} Done`),
+    ],
+    images: [img(ID.center, 'center', CENTER_BOX, receiptScene(pulse), `receipt|${pulse}`, 2)],
+    menu: MENU_ITEMS,
+  }
+}
+
+export function blockedPage(b: GuardrailBlock, fraction: number): Page {
+  const kind = b.code === 'COOLDOWN' ? 'cooldown' : b.code === 'DAILY_CAP' ? 'cap' : 'other'
+  const detail =
+    b.code === 'COOLDOWN' ? 'Paper cool-down between bets' : b.code === 'DAILY_CAP' ? 'Daily paper cap · resets 00:00 UTC' : b.code === 'PRICE_MOVED' ? 'Odds moved · tap to re-quote' : 'Nothing was placed'
+  return {
+    layout: 'center',
+    texts: [evt(), title(b.message), chip('PAPER', true), fact(centered(detail, FACT_MAX_PX)), foot(`${G.tap} OK`)],
+    images: [img(ID.center, 'center', CENTER_BOX, blockedScene(kind, fraction), `blocked|${kind}|${Math.round(fraction * 20)}`, 2)],
+    menu: MENU_ITEMS,
+  }
+}
+
+const METER = ['▁', '▂', '▃', '▄', '▅', '▆', '▇', '█']
+
+export function meter(levels: number[]): string {
+  return levels.map((l) => METER[Math.max(0, Math.min(7, Math.round(l * 7)))]).join('')
+}
+
+export function listeningPage(opts: { secondsLeft: number; levels: number[]; hold: boolean; phase: 'listening' | 'thinking'; echo?: string | null }): Page {
+  const thinking = opts.phase === 'thinking'
+  return {
+    layout: 'center',
+    texts: [
+      evt(),
+      title(thinking ? 'Thinking…' : 'Listening…'),
+      chip(thinking ? '…' : `${opts.secondsLeft}s`, !thinking),
+      fact(centered(thinking ? (opts.echo ?? '') : meter(opts.levels), FACT_MAX_PX), 4),
+      foot(thinking ? ' ' : opts.hold ? 'Release to send' : `${G.tap} Send   ${G.double} Cancel`),
+    ],
+    images: [img(ID.center, 'center', CENTER_BOX, micScene(thinking ? 0.2 : Math.max(...opts.levels, 0.2)), thinking ? 'mic|t' : 'mic|l', 2)],
+    menu: MENU_ITEMS,
+  }
+}
+
+export function messagePage(head: string, detail: string): Page {
+  return {
+    layout: 'center',
+    texts: [evt(), title(head), chip('ODDSUP'), fact(centered(detail, FACT_MAX_PX)), foot(`${G.tap} OK   ${G.double} Back`)],
+    images: [img(ID.center, 'center', CENTER_BOX, blockedScene('other', 1), 'msg', 2)],
+    menu: MENU_ITEMS,
+  }
+}
+
+export function portfolioPage(p: PortfolioSummary): Page {
+  const pnl = p.paper.openValue - p.paper.openStake + p.paper.realizedPnl
+  const open = p.bets.filter((b) => b.status === 'open').slice(0, 8)
+  const bars = open.map((b) => b.value - b.stake)
+  const detail = p.paper.openCount ? `${p.paper.openCount} open · ${money(p.paper.openStake)} staked` : 'No paper bets yet'
+  return {
+    layout: 'card',
+    texts: [evt(), title('Portfolio'), chip('PAPER', true), fact(detail), foot(`${G.up} Menu   ${G.double} Back   Phone: full ledger`)],
+    images: [
+      img(ID.hero, 'hero', HERO_BOX, pnlScene(pnl, 'Paper P/L'), `pnl|${pnl.toFixed(2)}`, 2),
+      img(ID.curve, 'curve', CURVE_BOX, barsScene(bars.length ? bars : [0]), `bars|${bars.map((b) => b.toFixed(2)).join(',')}`, 3),
+    ],
+    menu: MENU_ITEMS,
+  }
+}
+
+export function menuPage(): Page {
+  return {
+    layout: 'menu',
+    texts: [{ id: ID.title, name: 'title', ...box(TITLE_BOX), w: SCREEN_W, z: 10, content: `OddsUp   ${G.double} Back`, color: 4, padding: PAD }],
+    images: [],
+    list: { id: ID.list, name: 'menu', x: 0, y: 40, w: SCREEN_W, h: 248, z: 11, items: MENU_LIST },
+    menu: MENU_ITEMS,
+  }
+}
+
+export function topicsPage(selected: readonly Topic[]): Page {
+  return {
+    layout: 'topics',
+    texts: [{ id: ID.title, name: 'title', ...box(TITLE_BOX), w: SCREEN_W, z: 10, content: `Topics   ${G.tap} Toggle   ${G.double} Back`, color: 4, padding: PAD }],
+    images: [],
+    list: {
+      id: ID.list,
+      name: 'topics',
+      x: 0,
+      y: 40,
+      w: SCREEN_W,
+      h: 248,
+      z: 11,
+      items: TOPICS.map((t) => `${selected.includes(t) ? '●' : '○'}  ${TOPIC_LABEL[t]}`),
+    },
+    menu: MENU_ITEMS,
+  }
+}
+
+export function loadingPage(text = 'Finding your market…'): Page {
+  return {
+    layout: 'center',
+    texts: [evt(), title('OddsUp'), chip('PAPER'), fact(centered(text, FACT_MAX_PX)), foot(' ')],
+    images: [img(ID.center, 'center', CENTER_BOX, micScene(0), 'loading', 2)],
+    menu: MENU_ITEMS,
+  }
+}

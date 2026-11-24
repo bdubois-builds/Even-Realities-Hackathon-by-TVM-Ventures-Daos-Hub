@@ -1,0 +1,9 @@
+node_modules/
+dist/
+coverage/
+data/
+*.ehpk
+.env
+.env.local
+*.log
+e2e/.out/

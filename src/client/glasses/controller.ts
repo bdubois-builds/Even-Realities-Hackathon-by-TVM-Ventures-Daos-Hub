@@ -1,0 +1,621 @@
+import { factFor } from '../../shared/cards'
+import { STAKE_STEPS, nearestStakeIndex } from '../../shared/guardrails'
+import type { Card, GuardrailBlock, LiveUpdate, Market, PaperBet, PaperQuote, PortfolioSummary, Topic } from '../../shared/types'
+import type { Api, VoiceAction, VoiceResult } from '../api'
+import type { Display, Page } from './display'
+import type { GlassesHost } from './host'
+import { toGesture, type Gesture } from './input'
+import {
+  blockedPage,
+  cardPage,
+  confirmPage,
+  listeningPage,
+  loadingPage,
+  menuPage,
+  MENU_ITEMS,
+  messagePage,
+  portfolioPage,
+  receiptPage,
+  topicsPage,
+} from './pages'
+import { MAX_MS, Recorder } from './voice'
+
+export type CardSource = 'now' | 'live' | 'signals' | 'answer'
+
+export type Screen =
+  | { name: 'loading' }
+  | { name: 'cards'; source: CardSource; cards: Card[]; index: number }
+  | { name: 'menu' }
+  | { name: 'topics' }
+  | { name: 'portfolio'; data: PortfolioSummary }
+  | { name: 'confirm'; quote: PaperQuote; card: Card; note: string | null; busy: boolean; source: 'tap' | 'voice' }
+  | { name: 'receipt'; bet: PaperBet; pulse: number }
+  | { name: 'blocked'; block: GuardrailBlock; until: number | null; total: number }
+  | { name: 'listening'; hold: boolean; startedAt: number; phase: 'listening' | 'thinking'; echo: string | null }
+  | { name: 'message'; head: string; detail: string }
+
+export interface ControllerEvents {
+  onScreen?: (s: Screen, stack: Screen[]) => void
+  onBet?: (b: PaperBet) => void
+  onVoice?: (r: VoiceResult) => void
+}
+
+const HIGHLIGHT_MS = 4500
+const CURVE_MIN_REDRAW_MS = 3000
+
+export class Controller {
+  private stack: Screen[] = [{ name: 'loading' }]
+  private topics: Topic[] = []
+  private defaultStake = 10
+  private curves = new Map<string, number[]>()
+  private shownCurve = new Map<string, { pts: number[]; at: number }>()
+  private pulse = new Map<string, number>()
+  private baseline = new Map<string, number>()
+  private highlight = new Map<string, { text: string; until: number }>()
+  private moved = new Set<string>()
+  private closeStream: (() => void) | null = null
+  private streamKey = ''
+  private recorder = new Recorder()
+  private ticker: ReturnType<typeof setInterval> | null = null
+  private timers = new Set<ReturnType<typeof setTimeout>>()
+  private foreground = true
+  private unsubscribe: (() => void) | null = null
+  private now: () => number = () => Date.now()
+
+  constructor(
+    private host: GlassesHost,
+    private display: Display,
+    private api: Api,
+    private events: ControllerEvents = {},
+  ) {}
+
+  get top(): Screen {
+    return this.stack[this.stack.length - 1]!
+  }
+
+  screens(): readonly Screen[] {
+    return this.stack
+  }
+
+  async start(): Promise<void> {
+    this.unsubscribe = this.host.onEvent((e) => {
+      const pcm = e.audioEvent?.audioPcm
+      if (pcm) this.onAudio(pcm)
+      const g = toGesture(e)
+      if (g) void this.onGesture(g)
+    })
+    await this.render()
+    try {
+      const s = await this.api.settings()
+      this.topics = s.settings.topics
+      this.defaultStake = s.settings.defaultStake
+    } catch {
+      /* defaults */
+    }
+    await this.loadRoot()
+  }
+
+  /** Launch: straight into the single best live market (or top signal), no dashboard. */
+  async loadRoot(): Promise<void> {
+    try {
+      const launch = await this.api.launch()
+      if (!launch.cards.length) {
+        this.stack = [{ name: 'message', head: 'Nothing to show', detail: 'Pick topics on your phone' }]
+      } else {
+        for (const c of launch.cards) this.baseline.set(c.market.id, c.market.outcomes[c.focus]!.price)
+        this.stack = [{ name: 'cards', source: 'now', cards: launch.cards, index: 0 }]
+        console.log(`[oddsup] launch mode=${launch.mode} first="${launch.cards[0]!.title}" reason="${launch.cards[0]!.reason.label}"`)
+      }
+    } catch (err) {
+      console.warn('[oddsup] launch failed', err)
+      this.stack = [{ name: 'message', head: 'Offline', detail: 'Backend unreachable · tap to retry' }]
+    }
+    this.syncStream()
+    await this.render()
+    void this.ensureCurve()
+  }
+
+  // ------------------------------------------------------------------ input
+  async onGesture(g: Gesture): Promise<void> {
+    if (g.kind === 'foreground') return g.on ? this.enterForeground() : this.exitForeground()
+    if (g.kind === 'exit') return this.cleanup()
+    if (!this.foreground) return
+    if (g.kind === 'menu') return this.openMenuItem(g.id)
+    const s = this.top
+    console.log(`[oddsup] gesture=${g.kind} screen=${s.name}`)
+
+    if (s.name === 'listening') {
+      if (g.kind === 'release' || g.kind === 'tap') return this.finishListening()
+      if (g.kind === 'double') return this.cancelListening()
+      return
+    }
+    if (g.kind === 'hold') return this.startListening(true)
+    if (g.kind === 'release') return
+
+    switch (s.name) {
+      case 'cards':
+        if (g.kind === 'down') return this.moveCard(1)
+        if (g.kind === 'up') return s.index === 0 ? this.push({ name: 'menu' }) : this.moveCard(-1)
+        if (g.kind === 'tap') return this.betFromCard()
+        if (g.kind === 'double') return this.back()
+        return
+      case 'menu':
+        if (g.kind === 'select') return this.openMenuItem(MENU_ITEMS[g.index]?.id ?? 2, true)
+        if (g.kind === 'double') return this.back()
+        return
+      case 'topics':
+        if (g.kind === 'select') return this.toggleTopic(g.index)
+        if (g.kind === 'double') return this.back()
+        return
+      case 'confirm':
+        if (g.kind === 'tap') return this.confirmBet()
+        if (g.kind === 'down') return this.changeStake(1)
+        if (g.kind === 'up') return this.changeStake(-1)
+        if (g.kind === 'double') return this.back()
+        return
+      case 'receipt':
+      case 'blocked':
+      case 'message':
+        if (g.kind === 'tap' || g.kind === 'double') {
+          if (s.name === 'message' && this.stack.length === 1) return this.loadRoot()
+          return this.back()
+        }
+        return
+      case 'portfolio':
+        if (g.kind === 'up') return this.push({ name: 'menu' })
+        if (g.kind === 'double' || g.kind === 'tap') return this.back()
+        return
+      default:
+        return
+    }
+  }
+
+  private async back(): Promise<void> {
+    if (this.stack.length <= 1) {
+      // Launch screen: hand over to the firmware's exit confirmation dialog.
+      console.log('[oddsup] system exit dialog')
+      await this.display.call('exit', () => this.host.exit(true))
+      return
+    }
+    this.stack.pop()
+    this.syncStream()
+    await this.render()
+  }
+
+  private async push(s: Screen): Promise<void> {
+    this.stack.push(s)
+    this.syncStream()
+    await this.render()
+  }
+
+  private async replaceTop(s: Screen): Promise<void> {
+    this.stack[this.stack.length - 1] = s
+    this.syncStream()
+    await this.render()
+  }
+
+  private async openMenuItem(id: number, fromList = false): Promise<void> {
+    if (fromList && this.top.name === 'menu') this.stack.pop()
+    else if (this.top.name === 'menu') this.stack.pop()
+    switch (id) {
+      case 1:
+        return this.startListening(false)
+      case 2:
+        this.stack = this.stack.slice(0, 1)
+        return this.loadRoot()
+      case 3:
+        return this.openList('live')
+      case 4:
+        return this.openList('signals')
+      case 5:
+        return this.push({ name: 'topics' })
+      case 6:
+        return this.openPortfolio()
+    }
+  }
+
+  private async openList(source: 'live' | 'signals'): Promise<void> {
+    try {
+      const { cards } = source === 'live' ? await this.api.live() : await this.api.signals()
+      if (!cards.length) return this.push({ name: 'message', head: source === 'live' ? 'Nothing live' : 'No signals', detail: 'Check back soon' })
+      for (const c of cards) if (!this.baseline.has(c.market.id)) this.baseline.set(c.market.id, c.market.outcomes[c.focus]!.price)
+      await this.push({ name: 'cards', source, cards, index: 0 })
+      void this.ensureCurve()
+    } catch {
+      await this.push({ name: 'message', head: 'Offline', detail: 'Try again in a moment' })
+    }
+  }
+
+  private async openPortfolio(): Promise<void> {
+    try {
+      await this.push({ name: 'portfolio', data: await this.api.portfolio() })
+    } catch {
+      await this.push({ name: 'message', head: 'Offline', detail: 'Portfolio unavailable' })
+    }
+  }
+
+  private async toggleTopic(index: number): Promise<void> {
+    const { TOPICS } = await import('../../shared/types')
+    const t = TOPICS[index]
+    if (!t) return
+    this.topics = this.topics.includes(t) ? this.topics.filter((x) => x !== t) : [...this.topics, t]
+    await this.render()
+    void this.api.saveSettings({ topics: this.topics }).catch(() => undefined)
+  }
+
+  private async moveCard(delta: number): Promise<void> {
+    const s = this.top
+    if (s.name !== 'cards') return
+    s.index = (s.index + delta + s.cards.length) % s.cards.length
+    const c = s.cards[s.index]!
+    void this.api.event(c.market.id, 'view').catch(() => undefined)
+    await this.render()
+    void this.ensureCurve()
+  }
+
+  // ------------------------------------------------------------------ paper bets
+  private currentCard(): Card | null {
+    for (let i = this.stack.length - 1; i >= 0; i--) {
+      const s = this.stack[i]!
+      if (s.name === 'cards') return s.cards[s.index] ?? null
+      if (s.name === 'confirm') return s.card
+    }
+    return null
+  }
+
+  private async betFromCard(): Promise<void> {
+    const c = this.currentCard()
+    if (!c) return
+    void this.api.event(c.market.id, 'tap').catch(() => undefined)
+    const r = await this.api.quote(c.market.id, c.focus, this.defaultStake, 'tap').catch(() => null)
+    if (!r) return this.push({ name: 'message', head: 'Offline', detail: 'Could not quote' })
+    if ('block' in r) return this.push(this.blockedScreen(r.block))
+    await this.push({ name: 'confirm', quote: r.quote, card: c, note: null, busy: false, source: 'tap' })
+  }
+
+  private blockedScreen(block: GuardrailBlock): Screen {
+    const total = block.retryInSec ?? 0
+    return { name: 'blocked', block, until: block.retryInSec ? this.now() + block.retryInSec * 1000 : null, total }
+  }
+
+  private async changeStake(dir: number): Promise<void> {
+    const s = this.top
+    if (s.name !== 'confirm' || s.busy) return
+    const i = Math.max(0, Math.min(STAKE_STEPS.length - 1, nearestStakeIndex(s.quote.stake) + dir))
+    const stake = STAKE_STEPS[i]!
+    if (stake === s.quote.stake) return
+    s.busy = true
+    const r = await this.api.quote(s.quote.marketId, s.quote.outcomeIndex, stake, s.source).catch(() => null)
+    s.busy = false
+    if (r && 'quote' in r) {
+      s.quote = r.quote
+      s.note = null
+    } else if (r) s.note = r.block.message
+    await this.render()
+  }
+
+  /** The ONLY path that places a paper bet: an explicit tap on the confirm screen. */
+  private async confirmBet(): Promise<void> {
+    const s = this.top
+    if (s.name !== 'confirm' || s.busy) return
+    s.busy = true
+    const r = await this.api.confirm(s.quote.quoteId, 'tap').catch(() => null)
+    s.busy = false
+    if (!r) return this.replaceTop({ name: 'message', head: 'Offline', detail: 'Bet not placed' })
+    if ('block' in r) {
+      if (r.block.code === 'PRICE_MOVED' || r.block.code === 'QUOTE_EXPIRED') {
+        const q = await this.api.quote(s.quote.marketId, s.quote.outcomeIndex, s.quote.stake, s.source).catch(() => null)
+        if (q && 'quote' in q) {
+          s.quote = q.quote
+          s.note = `${r.block.message} · tap again`
+          return this.render()
+        }
+      }
+      return this.replaceTop(this.blockedScreen(r.block))
+    }
+    console.log(`[oddsup] paper bet placed stake=${r.bet.stake} outcome="${r.bet.outcomeLabel}" price=${r.bet.price}`)
+    this.events.onBet?.(r.bet)
+    await this.replaceTop({ name: 'receipt', bet: r.bet, pulse: 0 })
+    this.later(() => {
+      const t = this.top
+      if (t.name === 'receipt') {
+        t.pulse = 1
+        void this.render()
+      }
+    }, 700)
+  }
+
+  // ------------------------------------------------------------------ voice
+  /** Simulator voice-test trigger: run the full voice pipeline with an armed demo utterance. */
+  async voiceTest(): Promise<void> {
+    if (this.top.name === 'listening') return
+    await this.startListening(false)
+    this.later(() => void this.finishListening(), 1200)
+  }
+
+  private async startListening(hold: boolean): Promise<void> {
+    if (this.recorder.active) return
+    this.recorder.start(this.now())
+    await this.push({ name: 'listening', hold, startedAt: this.now(), phase: 'listening', echo: null })
+    await this.display.call('mic on', () => this.host.audio(true))
+    this.ticker = setInterval(() => {
+      const s = this.top
+      if (s.name !== 'listening' || s.phase !== 'listening') return
+      if (this.recorder.elapsed(this.now()) >= MAX_MS) return void this.finishListening()
+      void this.render()
+    }, 250)
+  }
+
+  private onAudio(pcm: Uint8Array): void {
+    if (!this.recorder.active) return
+    if (this.recorder.push(pcm, this.now())) void this.finishListening()
+  }
+
+  private stopTicker(): void {
+    if (this.ticker) clearInterval(this.ticker)
+    this.ticker = null
+  }
+
+  private async cancelListening(): Promise<void> {
+    this.stopTicker()
+    this.recorder.cancel()
+    await this.display.call('mic off', () => this.host.audio(false))
+    await this.back()
+  }
+
+  private async finishListening(): Promise<void> {
+    const s = this.top
+    if (s.name !== 'listening' || s.phase !== 'listening') return
+    this.stopTicker()
+    const wav = this.recorder.stop()
+    await this.display.call('mic off', () => this.host.audio(false))
+    s.phase = 'thinking'
+    await this.render()
+    const card = this.currentCard()
+    const r = await this.api.stt(wav, card?.market.id ?? null, card?.focus ?? null).catch(() => null)
+    if (this.top !== s) return
+    if (!r) return this.replaceTop({ name: 'message', head: 'Voice failed', detail: 'Try again or tap to bet' })
+    console.log(`[oddsup] voice intent=${r.intent.type} action=${r.result.action} via=${r.via}`)
+    this.events.onVoice?.(r)
+    await this.applyVoice(r.result)
+  }
+
+  /** Voice results always land on a screen; bets land on the confirm screen and still need one tap. */
+  async applyVoice(a: VoiceAction): Promise<void> {
+    if (this.top.name === 'listening') this.stack.pop()
+    switch (a.action) {
+      case 'confirm':
+        this.trackCard(a.card)
+        return this.push({ name: 'confirm', quote: a.quote, card: a.card, note: null, busy: false, source: 'voice' })
+      case 'blocked':
+        return this.push(this.blockedScreen(a.block))
+      case 'card':
+        this.trackCard(a.card)
+        await this.push({ name: 'cards', source: 'answer', cards: [a.card], index: 0 })
+        return void this.ensureCurve()
+      case 'live':
+        return this.openList('live')
+      case 'portfolio':
+        return this.openPortfolio()
+      case 'next':
+        if (this.top.name === 'cards') return this.moveCard(1)
+        return this.render()
+      case 'back':
+        return this.render()
+      default:
+        return this.push({ name: 'message', head: a.message, detail: 'Hold to try again' })
+    }
+  }
+
+  private trackCard(c: Card): void {
+    if (!this.baseline.has(c.market.id)) this.baseline.set(c.market.id, c.market.outcomes[c.focus]!.price)
+  }
+
+  // ------------------------------------------------------------------ live data
+  private trackedMarkets(): string[] {
+    const ids = new Set<string>()
+    for (const s of this.stack) {
+      if (s.name === 'cards') for (const c of s.cards) ids.add(c.market.id)
+      if (s.name === 'confirm') ids.add(s.card.market.id)
+    }
+    return [...ids].sort()
+  }
+
+  private syncStream(): void {
+    const ids = this.trackedMarkets()
+    const key = ids.join(',')
+    if (key === this.streamKey && this.closeStream) return
+    this.closeStream?.()
+    this.closeStream = null
+    this.streamKey = key
+    if (!ids.length || !this.foreground) return
+    this.closeStream = this.api.stream(ids, (u) => this.onUpdate(u))
+  }
+
+  onUpdate(u: LiveUpdate): void {
+    let touched = false
+    for (const s of this.stack) {
+      const cards = s.name === 'cards' ? s.cards : s.name === 'confirm' ? [s.card] : []
+      for (const c of cards) {
+        if (c.market.id !== u.marketId) continue
+        applyUpdate(c.market, u)
+        c.fact = factFor(c.market)
+        touched = true
+      }
+    }
+    if (!touched) return
+    if (u.prices) {
+      this.moved.add(u.marketId)
+      const card = this.findCard(u.marketId)
+      if (card) {
+        const series = this.curves.get(u.marketId)
+        if (series) {
+          series.push(card.market.outcomes[card.focus]!.price)
+          if (series.length > 400) series.shift()
+        }
+        this.pulse.set(u.marketId, 1 - (this.pulse.get(u.marketId) ?? 0))
+      }
+    }
+    if (u.highlight) {
+      this.highlight.set(u.marketId, { text: u.highlight, until: this.now() + HIGHLIGHT_MS })
+      this.later(() => void this.render(), HIGHLIGHT_MS + 50)
+      console.log(`[oddsup] highlight market=${u.marketId} "${u.highlight}"`)
+    }
+    const cur = this.currentCard()
+    if (cur?.market.id === u.marketId && (this.top.name === 'cards' || this.top.name === 'confirm')) void this.render()
+  }
+
+  private findCard(marketId: string): Card | null {
+    for (const s of this.stack) {
+      if (s.name === 'cards') for (const c of s.cards) if (c.market.id === marketId) return c
+      if (s.name === 'confirm' && s.card.market.id === marketId) return s.card
+    }
+    return null
+  }
+
+  private async ensureCurve(): Promise<void> {
+    const s = this.top
+    if (s.name !== 'cards') return
+    const want = [s.cards[s.index], s.cards[(s.index + 1) % s.cards.length]].filter(Boolean) as Card[]
+    for (const c of want) {
+      if (this.curves.has(c.market.id)) continue
+      try {
+        const { points } = await this.api.curve(c.market.id, c.focus)
+        this.curves.set(c.market.id, points)
+        if (this.currentCard()?.market.id === c.market.id) await this.render()
+      } catch {
+        /* curve is decorative; the card still works */
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ lifecycle
+  private async exitForeground(): Promise<void> {
+    console.log('[oddsup] foreground exit: pausing draws')
+    this.foreground = false
+    this.display.pause()
+    if (this.recorder.active) {
+      this.stopTicker()
+      this.recorder.cancel()
+      void this.host.audio(false)
+      if (this.top.name === 'listening') this.stack.pop()
+    }
+    this.closeStream?.()
+    this.closeStream = null
+    this.streamKey = ''
+    for (const t of this.timers) clearTimeout(t)
+    this.timers.clear()
+  }
+
+  private async enterForeground(): Promise<void> {
+    if (this.foreground) return
+    console.log('[oddsup] foreground enter: refreshing once')
+    this.foreground = true
+    await this.refreshTop()
+    this.syncStream()
+    await this.display.resume(this.pageFor(this.top))
+  }
+
+  /** Re-fetch the data behind the current screen so the single redraw is fresh. */
+  private async refreshTop(): Promise<void> {
+    const s = this.top
+    try {
+      if (s.name === 'cards') {
+        const fresh = await Promise.all(s.cards.map((c) => this.api.card(c.market.id, c.focus).then((r) => r.card).catch(() => c)))
+        s.cards = fresh
+      } else if (s.name === 'portfolio') s.data = await this.api.portfolio()
+    } catch {
+      /* keep last state */
+    }
+  }
+
+  cleanup(): void {
+    this.stopTicker()
+    this.recorder.cancel()
+    void this.host.audio(false)
+    this.closeStream?.()
+    this.unsubscribe?.()
+    for (const t of this.timers) clearTimeout(t)
+  }
+
+  private later(fn: () => void, ms: number): void {
+    const t = setTimeout(() => {
+      this.timers.delete(t)
+      if (this.foreground) fn()
+    }, ms)
+    this.timers.add(t)
+  }
+
+  // ------------------------------------------------------------------ render
+  pageFor(s: Screen): Page {
+    switch (s.name) {
+      case 'loading':
+        return loadingPage()
+      case 'cards': {
+        const c = s.cards[s.index]!
+        const id = c.market.id
+        const now = this.now()
+        const series = this.curves.get(id) ?? [c.market.outcomes[c.focus]!.price, c.market.outcomes[c.focus]!.price]
+        let shown = this.shownCurve.get(id)
+        if (!shown || (shown.pts !== series && now - shown.at >= CURVE_MIN_REDRAW_MS) || shown.pts.length < 3) {
+          shown = { pts: [...series], at: now }
+          this.shownCurve.set(id, shown)
+        }
+        const hl = this.highlight.get(id)
+        const price = c.market.outcomes[c.focus]!.price
+        const base = this.baseline.get(id)
+        const delta = this.moved.has(id) && base != null ? price - base : c.market.change1h != null && c.focus === 0 ? c.market.change1h : c.market.change1h != null ? -c.market.change1h : null
+        return cardPage({
+          card: c,
+          index: s.index,
+          total: s.cards.length,
+          curve: shown.pts,
+          pulse: this.pulse.get(id) ?? 0,
+          highlight: hl && hl.until > now ? hl.text : null,
+          delta,
+          root: this.stack[0] === s,
+        })
+      }
+      case 'menu':
+        return menuPage()
+      case 'topics':
+        return topicsPage(this.topics)
+      case 'portfolio':
+        return portfolioPage(s.data)
+      case 'confirm':
+        return confirmPage(s.quote, s.card, s.note)
+      case 'receipt':
+        return receiptPage(s.bet, s.pulse)
+      case 'blocked': {
+        const left = s.until ? Math.max(0, s.until - this.now()) : 0
+        if (s.until && left > 0) this.later(() => void this.render(), 1000)
+        const msg = s.block.code === 'COOLDOWN' && s.until ? { ...s.block, message: left > 0 ? `Cool-down ${Math.ceil(left / 1000)}s` : 'Ready' } : s.block
+        return blockedPage(msg, s.total ? 1 - left / (s.total * 1000) : 1)
+      }
+      case 'listening': {
+        const left = Math.max(0, Math.ceil((MAX_MS - this.recorder.elapsed(this.now())) / 1000))
+        return listeningPage({ secondsLeft: left, levels: this.recorder.levels, hold: s.hold, phase: s.phase, echo: s.echo })
+      }
+      case 'message':
+        return messagePage(s.head, s.detail)
+    }
+  }
+
+  async render(): Promise<void> {
+    const s = this.top
+    const page = this.pageFor(s)
+    const title = page.texts.find((t) => t.name === 'title')?.content.trim() ?? ''
+    console.log(`[oddsup] screen=${s.name} title="${title}"`)
+    this.events.onScreen?.(s, this.stack)
+    await this.display.show(page)
+  }
+}
+
+export function applyUpdate(m: Market, u: LiveUpdate): void {
+  if (u.prices && u.prices.length === m.outcomes.length) m.outcomes = m.outcomes.map((o, i) => ({ ...o, price: u.prices![i]! }))
+  if (u.game) {
+    m.game = u.game
+    m.live = u.game.live && !u.game.ended
+    m.ended = u.game.ended
+  }
+}

@@ -1,0 +1,372 @@
+/* OddsUp phone companion — follows the Even app design system:
+   FK Grotesk-like tight type, #FEF991 accent used sparingly, glasses green only
+   inside the glasses mirror. Dark by default, light when the OS asks for it. */
+:root {
+  --text: #ffffff;
+  --text-dim: #8a8a8a;
+  --bg: #111111;
+  --surface: #1a1a1a;
+  --surface-2: #222222;
+  --input-bg: rgba(255, 255, 255, 0.08);
+  --line: rgba(255, 255, 255, 0.08);
+  --accent: #fef991;
+  --on-accent: #111111;
+  --up: #7be495;
+  --down: #ff8a80;
+  --glass: #3cfa44;
+  --radius: 16px;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme='dark']) {
+    --text: #232323;
+    --text-dim: #7b7b7b;
+    --bg: #ffffff;
+    --surface: #eeeeee;
+    --surface-2: #e4e4e4;
+    --input-bg: rgba(35, 35, 35, 0.08);
+    --line: rgba(35, 35, 35, 0.08);
+    --up: #1d8a3a;
+    --down: #c0392b;
+    color-scheme: light;
+  }
+}
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'FK Grotesk Neue', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 16px;
+  letter-spacing: -0.01em;
+  -webkit-font-smoothing: antialiased;
+}
+#app {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: max(16px, env(safe-area-inset-top)) 20px 48px;
+}
+.top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 4px 0 16px;
+}
+.brand {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 28px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+}
+.brand i {
+  font-style: normal;
+  color: var(--accent);
+}
+.pills {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.pill {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 5px 9px;
+  border-radius: 999px;
+  background: var(--input-bg);
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+.pill.paper {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.pill.live::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--up);
+  vertical-align: 1px;
+  animation: blink 1.6s ease-in-out infinite;
+}
+@keyframes blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+.glasses {
+  position: relative;
+  border-radius: 22px;
+  padding: 14px;
+  background: radial-gradient(120% 140% at 50% 0%, #0b1a0c 0%, #050806 60%, #020302 100%);
+  box-shadow: inset 0 0 0 1px rgba(60, 250, 68, 0.12), 0 18px 40px rgba(0, 0, 0, 0.35);
+  margin-bottom: 12px;
+}
+.glasses canvas {
+  display: block;
+  width: 100%;
+  aspect-ratio: 2 / 1;
+  border-radius: 10px;
+  filter: drop-shadow(0 0 6px rgba(60, 250, 68, 0.35));
+}
+.glasses .cap {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 10px;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: rgba(60, 250, 68, 0.55);
+}
+.controls {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+  margin-bottom: 24px;
+}
+.controls button,
+.chip,
+.btn {
+  appearance: none;
+  border: 0;
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  padding: 12px 8px;
+  cursor: pointer;
+  transition: transform 0.08s ease, background 0.2s ease;
+}
+.controls button:active,
+.chip:active,
+.btn:active {
+  transform: scale(0.97);
+}
+.controls button.talk {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+.controls button span {
+  display: block;
+  font-size: 11px;
+  color: var(--text-dim);
+  margin-top: 2px;
+}
+.controls button.talk span {
+  color: rgba(17, 17, 17, 0.6);
+}
+h2 {
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-dim);
+  margin: 28px 0 10px;
+}
+.card {
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 16px;
+}
+.card + .card {
+  margin-top: 8px;
+}
+.why {
+  font-size: 13px;
+  color: var(--text-dim);
+  margin-bottom: 6px;
+}
+.q {
+  font-size: 18px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  line-height: 1.3;
+}
+.odds {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.odds div {
+  flex: 1;
+  background: var(--surface-2);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.odds b {
+  display: block;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.odds small {
+  color: var(--text-dim);
+  font-size: 13px;
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.stat b {
+  display: block;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.stat small {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+.up {
+  color: var(--up);
+}
+.down {
+  color: var(--down);
+}
+.row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
+.row:first-child {
+  border-top: 0;
+  padding-top: 0;
+}
+.row:last-child {
+  padding-bottom: 0;
+}
+.row .t {
+  font-size: 15px;
+  line-height: 1.3;
+}
+.row .s {
+  font-size: 13px;
+  color: var(--text-dim);
+  margin-top: 2px;
+}
+.row .v {
+  text-align: right;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.empty {
+  color: var(--text-dim);
+  font-size: 14px;
+}
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.chip {
+  padding: 8px 12px;
+  font-size: 14px;
+  border-radius: 999px;
+  background: var(--input-bg);
+}
+.chip.on {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+label.field {
+  display: block;
+  font-size: 13px;
+  color: var(--text-dim);
+  margin-bottom: 12px;
+}
+label.field input,
+.cmd input {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  border: 0;
+  border-radius: 12px;
+  padding: 12px 14px;
+  background: var(--input-bg);
+  color: var(--text);
+  font: inherit;
+}
+.cmd {
+  display: flex;
+  gap: 8px;
+}
+.cmd input {
+  margin: 0;
+}
+.btn.primary {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+  padding: 12px 16px;
+}
+.note {
+  font-size: 13px;
+  color: var(--text-dim);
+  margin-top: 8px;
+  line-height: 1.45;
+}
+.guard {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.guard .stat {
+  background: var(--surface-2);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+.bar {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--input-bg);
+  overflow: hidden;
+  margin-top: 10px;
+}
+.bar i {
+  display: block;
+  height: 100%;
+  background: var(--accent);
+  border-radius: 999px;
+  transition: width 0.4s ease;
+}
+footer {
+  margin-top: 32px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%) translateY(120%);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+  padding: 12px 18px;
+  border-radius: 999px;
+  transition: transform 0.3s ease;
+  z-index: 10;
+  max-width: calc(100% - 32px);
+}
+.toast.show {
+  transform: translateX(-50%) translateY(0);
+}

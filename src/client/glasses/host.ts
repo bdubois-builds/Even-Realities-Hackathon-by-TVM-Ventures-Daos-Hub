@@ -1,0 +1,300 @@
+import {
+  AudioInputSource,
+  CreateStartUpPageContainer,
+  ImageContainerProperty,
+  ImageRawDataUpdate,
+  ListContainerProperty,
+  ListItemContainerProperty,
+  MenuContainerProperty,
+  MenuItemProperty,
+  OsEventTypeList,
+  RebuildPageContainer,
+  StartUpPageCreateResult,
+  TextContainerProperty,
+  TextContainerUpgrade,
+  waitForEvenAppBridge,
+  type EvenAppBridge,
+  type EvenHubEvent,
+} from '@evenrealities/even_hub_sdk'
+
+// GlassesHost hides the Even Hub SDK behind a tiny interface so the app logic
+// can also run in a plain browser (keyboard input, phone mirror only) and in
+// unit tests (fake host).
+
+export interface TextSpec {
+  id: number
+  name: string
+  x: number
+  y: number
+  w: number
+  h: number
+  z: number
+  content: string
+  /** Brightness 0..4 (firmware default 4). */
+  color?: number
+  border?: number
+  borderColor?: number
+  radius?: number
+  padding?: number
+  capture?: boolean
+}
+
+export interface ImageSpec {
+  id: number
+  name: string
+  x: number
+  y: number
+  w: number
+  h: number
+  z: number
+}
+
+export interface ListSpec {
+  id: number
+  name: string
+  x: number
+  y: number
+  w: number
+  h: number
+  z: number
+  items: string[]
+}
+
+export interface MenuItem {
+  id: number
+  name: string
+}
+
+export interface PageSpec {
+  texts: TextSpec[]
+  images: ImageSpec[]
+  list?: ListSpec
+  menu: MenuItem[]
+}
+
+export interface GlassesHost {
+  readonly kind: 'even' | 'browser'
+  create(p: PageSpec): Promise<boolean>
+  rebuild(p: PageSpec): Promise<boolean>
+  setText(id: number, name: string, content: string, color?: number): Promise<boolean>
+  setImage(id: number, name: string, png: Uint8Array): Promise<boolean>
+  audio(on: boolean): Promise<boolean>
+  exit(confirm: boolean): Promise<boolean>
+  onEvent(fn: (e: EvenHubEvent) => void): () => void
+  getItem(key: string): Promise<string | null>
+  setItem(key: string, value: string): Promise<void>
+  userUid(): Promise<string | null>
+}
+
+function toSdk(p: PageSpec) {
+  const textObject = p.texts.map(
+    (t) =>
+      new TextContainerProperty({
+        xPosition: t.x,
+        yPosition: t.y,
+        width: t.w,
+        height: t.h,
+        containerID: t.id,
+        containerName: t.name,
+        zOrderIndex: t.z,
+        content: t.content || ' ',
+        isEventCapture: t.capture ? 1 : 0,
+        borderWidth: t.border ?? 0,
+        borderColor: t.borderColor ?? 0,
+        borderRadius: t.radius ?? 0,
+        paddingLength: t.padding ?? 0,
+        ...(t.color != null ? { textColor: t.color } : {}),
+      }),
+  )
+  const imageObject = p.images.map(
+    (i) => new ImageContainerProperty({ xPosition: i.x, yPosition: i.y, width: i.w, height: i.h, containerID: i.id, containerName: i.name, zOrderIndex: i.z }),
+  )
+  const listObject = p.list
+    ? [
+        new ListContainerProperty({
+          xPosition: p.list.x,
+          yPosition: p.list.y,
+          width: p.list.w,
+          height: p.list.h,
+          containerID: p.list.id,
+          containerName: p.list.name,
+          zOrderIndex: p.list.z,
+          isEventCapture: 1,
+          borderWidth: 0,
+          paddingLength: 4,
+          itemContainer: new ListItemContainerProperty({ itemCount: p.list.items.length, itemWidth: 0, isItemSelectBorderEn: 1, itemName: p.list.items }),
+        }),
+      ]
+    : undefined
+  const menuObject = new MenuContainerProperty({ menuItems: p.menu.map((m) => new MenuItemProperty({ itemID: m.id, itemName: m.name })) })
+  return {
+    containerTotalNum: textObject.length + imageObject.length + (listObject?.length ?? 0),
+    textObject,
+    imageObject,
+    ...(listObject ? { listObject } : {}),
+    menuObject,
+  }
+}
+
+export class EvenHost implements GlassesHost {
+  readonly kind = 'even' as const
+  constructor(private b: EvenAppBridge) {}
+
+  async create(p: PageSpec): Promise<boolean> {
+    const r = await this.b.createStartUpPageContainer(new CreateStartUpPageContainer(toSdk(p)))
+    return r === StartUpPageCreateResult.success
+  }
+  rebuild(p: PageSpec): Promise<boolean> {
+    return this.b.rebuildPageContainer(new RebuildPageContainer(toSdk(p)))
+  }
+  setText(id: number, name: string, content: string, color?: number): Promise<boolean> {
+    return this.b.textContainerUpgrade(new TextContainerUpgrade({ containerID: id, containerName: name, content: content || ' ', ...(color != null ? { textColor: color } : {}) }))
+  }
+  async setImage(id: number, name: string, png: Uint8Array): Promise<boolean> {
+    const r = await this.b.updateImageRawData(new ImageRawDataUpdate({ containerID: id, containerName: name, imageData: png }))
+    return String(r) === 'success'
+  }
+  audio(on: boolean): Promise<boolean> {
+    return this.b.audioControl(on, AudioInputSource.Glasses)
+  }
+  exit(confirm: boolean): Promise<boolean> {
+    return this.b.shutDownPageContainer(confirm ? 1 : 0)
+  }
+  onEvent(fn: (e: EvenHubEvent) => void): () => void {
+    return this.b.onEvenHubEvent(fn)
+  }
+  async getItem(key: string): Promise<string | null> {
+    return (await this.b.getLocalStorage(key)) || null
+  }
+  async setItem(key: string, value: string): Promise<void> {
+    await this.b.setLocalStorage(key, value)
+  }
+  async userUid(): Promise<string | null> {
+    try {
+      const u = await this.b.getUserInfo()
+      return u?.uid ? String(u.uid) : null
+    } catch {
+      return null
+    }
+  }
+}
+
+/**
+ * Browser fallback: keyboard drives the same event vocabulary.
+ *   ↓ / j  swipe down     ↑ / k  swipe up      Enter  tap
+ *   Esc / Backspace  double tap     hold Space  long press (push-to-talk)
+ *   m  firmware contextual menu
+ */
+export class BrowserHost implements GlassesHost {
+  readonly kind = 'browser' as const
+  private listeners = new Set<(e: EvenHubEvent) => void>()
+  private listMode = false
+  private menu: MenuItem[] = []
+  onMenu: ((items: MenuItem[]) => void) | null = null
+
+  constructor() {
+    let spaceDown = false
+    window.addEventListener('keydown', (ev) => {
+      const t = ev.target as HTMLElement | null
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
+      const k = ev.key
+      if (k === ' ') {
+        ev.preventDefault()
+        if (!spaceDown) {
+          spaceDown = true
+          this.emitSys(OsEventTypeList.LONG_PRESS_EVENT)
+        }
+        return
+      }
+      if (k === 'ArrowDown' || k === 'j') this.emitScroll(OsEventTypeList.SCROLL_BOTTOM_EVENT)
+      else if (k === 'ArrowUp' || k === 'k') this.emitScroll(OsEventTypeList.SCROLL_TOP_EVENT)
+      else if (k === 'Enter') this.emitSys(OsEventTypeList.CLICK_EVENT)
+      else if (k === 'Escape' || k === 'Backspace') this.emitSys(OsEventTypeList.DOUBLE_CLICK_EVENT)
+      else if (k === 'm') this.onMenu?.(this.menu)
+      else return
+      ev.preventDefault()
+    })
+    window.addEventListener('keyup', (ev) => {
+      if (ev.key === ' ' && spaceDown) {
+        spaceDown = false
+        this.emitSys(OsEventTypeList.LONG_PRESS_RELEASE_EVENT)
+      }
+    })
+  }
+
+  /** Used by the phone mirror's on-screen buttons. */
+  emit(e: EvenHubEvent): void {
+    for (const fn of this.listeners) fn(e)
+  }
+  emitSys(t: OsEventTypeList): void {
+    this.emit({ sysEvent: t === OsEventTypeList.CLICK_EVENT ? { eventSource: 1 } : { eventType: t, eventSource: 1 } } as EvenHubEvent)
+  }
+  emitScroll(t: OsEventTypeList): void {
+    if (this.listMode) return
+    this.emit({ textEvent: { eventType: t } } as EvenHubEvent)
+  }
+  emitListSelect(index: number, name: string): void {
+    this.emit({ listEvent: { currentSelectItemIndex: index || undefined, currentSelectItemName: name } } as EvenHubEvent)
+  }
+  emitMenu(id: number): void {
+    this.emit({ menuItemClickEvent: { itemID: id } } as EvenHubEvent)
+  }
+  isListMode(): boolean {
+    return this.listMode
+  }
+
+  async create(p: PageSpec): Promise<boolean> {
+    return this.rebuild(p)
+  }
+  async rebuild(p: PageSpec): Promise<boolean> {
+    this.listMode = Boolean(p.list)
+    this.menu = p.menu
+    return true
+  }
+  async setText(): Promise<boolean> {
+    return true
+  }
+  async setImage(): Promise<boolean> {
+    return true
+  }
+  async audio(): Promise<boolean> {
+    return true
+  }
+  async exit(): Promise<boolean> {
+    console.log('[oddsup] exit requested (system exit dialog on glasses)')
+    return true
+  }
+  onEvent(fn: (e: EvenHubEvent) => void): () => void {
+    this.listeners.add(fn)
+    return () => this.listeners.delete(fn)
+  }
+  async getItem(key: string): Promise<string | null> {
+    try {
+      return localStorage.getItem(key)
+    } catch {
+      return null
+    }
+  }
+  async setItem(key: string, value: string): Promise<void> {
+    try {
+      localStorage.setItem(key, value)
+    } catch {
+      /* storage unavailable (private mode): session-only */
+    }
+  }
+  async userUid(): Promise<string | null> {
+    return null
+  }
+}
+
+/** Use the Even bridge when running inside the Even App / simulator, else the browser host. */
+export async function connectHost(timeoutMs = 3000): Promise<GlassesHost> {
+  const w = window as unknown as { flutter_inappwebview?: unknown }
+  const force = new URLSearchParams(location.search).get('host')
+  if (force === 'browser') return new BrowserHost()
+  const bridge = await Promise.race([
+    waitForEvenAppBridge().then((b) => b as EvenAppBridge | null),
+    new Promise<null>((r) => setTimeout(() => r(null), w.flutter_inappwebview ? timeoutMs * 3 : timeoutMs)),
+  ])
+  return bridge ? new EvenHost(bridge) : new BrowserHost()
+}

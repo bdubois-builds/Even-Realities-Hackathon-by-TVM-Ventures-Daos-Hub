@@ -1,0 +1,121 @@
+import type { Card, GuardrailBlock, Intent, LaunchPayload, LiveUpdate, PaperBet, PaperQuote, PortfolioSummary, UserSettings } from '../shared/types'
+
+// The ONLY network surface of the WebView: our own backend. No Polymarket,
+// STT or LLM hosts and no API keys ever appear in the client bundle.
+
+export type VoiceAction =
+  | { action: 'confirm'; quote: PaperQuote; card: Card }
+  | { action: 'blocked'; block: GuardrailBlock; card: Card | null }
+  | { action: 'card'; card: Card }
+  | { action: 'live' }
+  | { action: 'portfolio' }
+  | { action: 'next' }
+  | { action: 'back' }
+  | { action: 'none'; message: string }
+
+export interface VoiceResult {
+  intent: Intent
+  echo: string
+  via: 'rules' | 'llm'
+  result: VoiceAction
+}
+
+export type QuoteResult = { quote: PaperQuote } | { block: GuardrailBlock }
+export type ConfirmResult = { bet: PaperBet } | { block: GuardrailBlock }
+
+export interface Health {
+  ok: boolean
+  demo: 'off' | 'replay'
+  scenario: string | null
+  stt: string
+  brain: string
+}
+
+function apiBase(): string {
+  const q = new URLSearchParams(location.search).get('api')
+  return (q ?? (import.meta.env.VITE_API_BASE as string | undefined) ?? '').replace(/\/$/, '')
+}
+
+export class Api {
+  readonly base = apiBase()
+  private token: string | null = null
+  /** Demo-only: the next voice request carries this utterance (ignored by a live backend). */
+  demoUtterance: string | null = new URLSearchParams(location.search).get('voice')
+
+  setToken(t: string): void {
+    this.token = t
+  }
+
+  getToken(): string | null {
+    return this.token
+  }
+
+  private async req<T>(method: string, path: string, body?: unknown, timeoutMs = 8000): Promise<T> {
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), timeoutMs)
+    try {
+      const res = await fetch(`${this.base}${path}`, {
+        method,
+        headers: {
+          ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
+          ...(this.token ? { authorization: `Bearer ${this.token}` } : {}),
+        },
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+        signal: ctrl.signal,
+      })
+      if (!res.ok) throw new ApiError(res.status, ((await res.json().catch(() => ({}))) as { error?: string }).error ?? res.statusText)
+      return (await res.json()) as T
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
+  health = () => this.req<Health>('GET', '/v1/health')
+  session = (evenUid: string | null) => this.req<{ token: string; userId: string }>('POST', '/v1/session', { evenUid })
+  launch = () => this.req<LaunchPayload>('GET', '/v1/launch')
+  live = () => this.req<{ cards: Card[] }>('GET', '/v1/live')
+  signals = () => this.req<{ cards: Card[] }>('GET', '/v1/signals')
+  card = (marketId: string, focus?: number) => this.req<{ card: Card }>('GET', `/v1/markets/${encodeURIComponent(marketId)}/card${focus != null ? `?focus=${focus}` : ''}`)
+  curve = (marketId: string, focus: number) => this.req<{ points: number[] }>('GET', `/v1/markets/${encodeURIComponent(marketId)}/curve?focus=${focus}`)
+  event = (marketId: string, kind: 'tap' | 'view') => this.req<{ ok: true }>('POST', '/v1/events', { marketId, kind })
+  quote = (marketId: string, outcomeIndex: number, stake: number, source: 'tap' | 'voice') => this.req<QuoteResult>('POST', '/v1/paper/quote', { marketId, outcomeIndex, stake, source })
+  /** `confirmation` must be the literal 'tap' — only an explicit tap/ring press confirms. */
+  confirm = (quoteId: string, confirmation: 'tap') => this.req<ConfirmResult>('POST', '/v1/paper/confirm', { quoteId, confirmation })
+  portfolio = () => this.req<PortfolioSummary>('GET', '/v1/portfolio')
+  settings = () => this.req<{ settings: UserSettings }>('GET', '/v1/settings')
+  saveSettings = (patch: Partial<UserSettings>) => this.req<{ settings: UserSettings; handleResolved: boolean | null }>('PUT', '/v1/settings', patch)
+  intent = (text: string, marketId: string | null, focus: number | null) => this.req<VoiceResult>('POST', '/v1/intent', { text, marketId, focus })
+  armDemoUtterance = (utterance: string) => this.req<{ ok: true }>('POST', '/v1/demo/voice-test', { utterance })
+
+  async stt(wav: Uint8Array, marketId: string | null, focus: number | null): Promise<VoiceResult> {
+    const q = new URLSearchParams()
+    if (marketId) q.set('marketId', marketId)
+    if (focus != null) q.set('focus', String(focus))
+    const headers: Record<string, string> = { 'content-type': 'audio/wav' }
+    if (this.token) headers.authorization = `Bearer ${this.token}`
+    if (this.demoUtterance) {
+      headers['x-oddsup-demo-utterance'] = encodeURIComponent(this.demoUtterance)
+      this.demoUtterance = null
+    }
+    const res = await fetch(`${this.base}/v1/stt?${q}`, { method: 'POST', headers, body: wav as BodyInit, signal: AbortSignal.timeout(15000) })
+    if (!res.ok) throw new ApiError(res.status, 'voice failed')
+    return (await res.json()) as VoiceResult
+  }
+
+  /** Live updates via Server-Sent Events (EventSource reconnects automatically). */
+  stream(marketIds: string[], onUpdate: (u: LiveUpdate) => void): () => void {
+    const q = new URLSearchParams({ markets: marketIds.join(','), token: this.token ?? '' })
+    const es = new EventSource(`${this.base}/v1/stream?${q}`)
+    es.addEventListener('update', (e) => onUpdate(JSON.parse((e as MessageEvent).data) as LiveUpdate))
+    return () => es.close()
+  }
+}
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message)
+  }
+}
