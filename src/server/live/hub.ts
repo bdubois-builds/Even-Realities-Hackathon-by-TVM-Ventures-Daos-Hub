@@ -118,11 +118,18 @@ export class LiveHub {
       }
     }
     const gameKey = m.game ? [m.game.score, m.game.period, m.game.live, m.game.ended].join('|') : ''
-    const moved = !s.emittedPrices || prices.some((p, i) => Math.abs(p - (s.emittedPrices![i] ?? p)) >= MIN_MOVE)
+    // The epsilon makes an exact 1-point move count (0.29 − 0.28 is 0.0099999… in floats).
+    const moved = !s.emittedPrices || prices.some((p, i) => Math.abs(p - (s.emittedPrices![i] ?? p)) >= MIN_MOVE - 1e-9)
     const gameChanged = gameKey !== s.emittedGameKey
     if (!moved && !gameChanged && !hl) {
-      // Keep the freshest clock in a pending update without forcing an emit.
+      // Keep the freshest clock in a pending update without forcing an emit. What goes out when the
+      // throttle opens must be the current state, never a price that has since reverted.
       if (s.pending && m.game) s.pending.game = { ...m.game }
+      if (s.pending?.prices) {
+        // The price came back to what clients already have: there is no move left to report.
+        delete s.pending.prices
+        if (!s.pending.highlight && gameKey === s.emittedGameKey) s.pending = null
+      }
       return
     }
     const update: LiveUpdate = { marketId: m.id, ts: now }
@@ -153,7 +160,11 @@ export class LiveHub {
     for (const [id, s] of this.state) this.flushOne(id, s, now)
   }
 
+  /** While true nothing is emitted (used to rebuild state silently when a replay rewinds). */
+  muted = false
+
   private emit(u: LiveUpdate): void {
+    if (this.muted) return
     this.recent.push(u)
     if (this.recent.length > 500) this.recent.shift()
     for (const fn of this.listeners) fn(u)

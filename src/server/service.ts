@@ -23,7 +23,7 @@ import type {
 import type { Brain } from './brain'
 import type { Clock } from './clock'
 import type { Db } from './db'
-import { resolveHandle } from './polymarket/gamma'
+import { fetchResolution, resolveHandle, type Resolution } from './polymarket/gamma'
 import type { MarketStore } from './store'
 
 export const DEFAULT_SETTINGS: UserSettings = {
@@ -79,7 +79,8 @@ export class Service {
 
   async share(userId: string, betId?: string | null): Promise<{ ok: boolean; target: string | null; message: string }> {
     if (!this.sharer) return { ok: false, target: null, message: 'Telegram not set up' }
-    return this.sharer(userId, betId)
+    // Telegram refusing the post (bot removed from the group, rate limit) is an answer for the glasses, not a crash.
+    return this.sharer(userId, betId).catch(() => ({ ok: false, target: null, message: 'Telegram did not accept it' }))
   }
 
   constructor(
@@ -87,24 +88,32 @@ export class Service {
     readonly store: MarketStore,
     readonly clock: Clock,
     private brain: Brain,
-    private opts: { demo: boolean; demoPersona?: { wallet: string; topics: Topic[]; defaultStake: number; handle: string } },
+    private opts: {
+      demo: boolean
+      demoPersona?: { wallet: string; topics: Topic[]; defaultStake: number; handle: string }
+      /** How an event resolved on Polymarket (injected in tests). */
+      resolve?: (eventId: string) => Promise<Map<string, Resolution>>
+    },
   ) {}
 
+  /** A market takes bets only while it is open AND its price is current (not a copy Gamma stopped listing). */
+  private isOpen(m: Market): boolean {
+    return !m.closed && !m.ended && this.store.isFresh(m.id)
+  }
+
   // ---------------------------------------------------------------- sessions
-  createSession(evenUid?: string | null): { token: string; userId: string } {
+  /**
+   * A new opaque device session. The Even account uid the WebView can read is a guessable number
+   * that the client could simply claim, so it is never used to find an existing account: a session
+   * token is the only credential.
+   */
+  createSession(): { token: string; userId: string } {
     const now = this.clock.now()
-    let userId: string | undefined
-    if (evenUid) {
-      const row = this.db.prepare('SELECT id FROM users WHERE even_uid = ?').get(sha(`even:${evenUid}`)) as { id: string } | undefined
-      userId = row?.id
-    }
-    if (!userId) {
-      userId = randomUUID()
-      this.db.prepare('INSERT INTO users (id, even_uid, created_at) VALUES (?, ?, ?)').run(userId, evenUid ? sha(`even:${evenUid}`) : null, now)
-      if (this.opts.demo && this.opts.demoPersona) {
-        const p = this.opts.demoPersona
-        this.saveSettings(userId, { ...DEFAULT_SETTINGS, topics: p.topics, walletAddress: p.wallet, polymarketHandle: p.handle, defaultStake: p.defaultStake })
-      }
+    const userId = randomUUID()
+    this.db.prepare('INSERT INTO users (id, even_uid, created_at) VALUES (?, NULL, ?)').run(userId, now)
+    if (this.opts.demo && this.opts.demoPersona) {
+      const p = this.opts.demoPersona
+      this.saveSettings(userId, { ...DEFAULT_SETTINGS, topics: p.topics, walletAddress: p.wallet, polymarketHandle: p.handle, defaultStake: p.defaultStake })
     }
     const token = randomBytes(24).toString('base64url')
     this.db.prepare('INSERT INTO sessions (token_hash, user_id, created_at) VALUES (?, ?, ?)').run(sha(token), userId, now)
@@ -113,7 +122,7 @@ export class Service {
 
   /** Demo helper: the most recently created session's user (the simulator's glasses). */
   latestUserId(): string | null {
-    const row = this.db.prepare('SELECT user_id FROM sessions ORDER BY created_at DESC, rowid DESC LIMIT 1').get() as { user_id: string } | undefined
+    const row = this.db.prepare('SELECT user_id FROM sessions ORDER BY rowid DESC LIMIT 1').get() as { user_id: string } | undefined
     return row?.user_id ?? null
   }
 
@@ -214,7 +223,7 @@ export class Service {
     const rows = this.db
       .prepare("SELECT outcome_index, outcome_label, stake, price, shares FROM paper_bets WHERE user_id = ? AND market_id = ? AND status = 'open' ORDER BY placed_at")
       .all(userId, m.id) as Array<{ outcome_index: number; outcome_label: string; stake: number; price: number; shares: number }>
-    if (!rows.length || m.ended || m.closed) return null
+    if (!rows.length || !this.isOpen(m)) return null
     const by = new Map<number, CardPosition>()
     for (const r of rows) {
       const p = by.get(r.outcome_index) ?? { outcomeIndex: r.outcome_index, outcomeLabel: r.outcome_label, stake: 0, shares: 0, avgPrice: 0, bets: 0 }
@@ -275,6 +284,8 @@ export class Service {
       const idx = matchOutcome(ctx, intent.outcome)
       if (idx != null) return { market: ctx, outcomeIndex: idx }
     }
+    // "yes", "no", "the draw" name a side, not a market: off-screen they could mean anything, so ask instead of guessing.
+    if (/^(yes|no|draw|the draw|tie|a tie|over|under)$/.test(intent.outcome)) return null
     // Team/outcome named that isn't on screen: prefer live games, then anything.
     for (const m of [...this.store.liveMarkets(), ...(await this.store.search(intent.outcome))]) {
       const idx = matchOutcome(m, intent.outcome)
@@ -352,7 +363,7 @@ export class Service {
     if (!m || !m.outcomes[outcomeIndex]) return { block: { ok: false, code: 'MARKET_CLOSED', message: 'Market unavailable' } }
     const stakeCheck = checkStake(stake, s.guardrails)
     if (!stakeCheck.ok) return { block: stakeCheck }
-    const pre = checkBet({ stake, now, spentToday: this.spentToday(userId, now), lastBetAt: this.lastBetAt(userId), marketOpen: !m.closed && !m.ended, settings: s.guardrails })
+    const pre = checkBet({ stake, now, spentToday: this.spentToday(userId, now), lastBetAt: this.lastBetAt(userId), marketOpen: this.isOpen(m), settings: s.guardrails })
     if (!pre.ok) return { block: pre }
     const price = m.outcomes[outcomeIndex]!.price
     const { shares, payout } = paperFill(stake, price)
@@ -367,7 +378,7 @@ export class Service {
         marketId: m.id,
         outcomeIndex,
         outcomeLabel: m.outcomes[outcomeIndex]!.label,
-        title: m.kind === 'moneyline' ? m.eventTitle : (m.group ?? m.question),
+        title: m.kind === 'moneyline' ? m.eventTitle : m.group ? `${m.eventTitle}: ${m.group}` : m.question,
         stake,
         price,
         shares,
@@ -389,7 +400,7 @@ export class Service {
     const current = m.outcomes[q.outcome_index]!.price
     const c = checkConfirm({ now, expiresAt: q.expires_at, quotedPrice: q.price, currentPrice: current, confirmation, settings: s.guardrails })
     if (!c.ok) return { block: c }
-    const b = checkBet({ stake: q.stake, now, spentToday: this.spentToday(userId, now), lastBetAt: this.lastBetAt(userId), marketOpen: !m.closed && !m.ended, settings: s.guardrails })
+    const b = checkBet({ stake: q.stake, now, spentToday: this.spentToday(userId, now), lastBetAt: this.lastBetAt(userId), marketOpen: this.isOpen(m), settings: s.guardrails })
     if (!b.ok) return { block: b }
     const { shares } = paperFill(q.stake, q.price)
     const id = randomUUID()
@@ -398,9 +409,9 @@ export class Service {
     this.db.prepare('UPDATE quotes SET used = 1 WHERE id = ?').run(q.id)
     this.db
       .prepare(
-        'INSERT INTO paper_bets (id, user_id, market_id, condition_id, event_id, title, outcome_index, outcome_label, stake, price, shares, placed_at, day_key, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'INSERT INTO paper_bets (id, user_id, market_id, condition_id, event_id, title, outcome_index, outcome_label, stake, price, shares, placed_at, day_key, source, yes_leg) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       )
-      .run(id, userId, m.id, m.legs?.[q.outcome_index]?.conditionId ?? m.conditionId, m.eventId, title, q.outcome_index, label, q.stake, q.price, shares, now, dayKey(now), q.source)
+      .run(id, userId, m.id, m.legs?.[q.outcome_index]?.conditionId ?? m.conditionId, m.eventId, title, q.outcome_index, label, q.stake, q.price, shares, now, dayKey(now), q.source, m.legs?.[q.outcome_index] ? 1 : 0)
     this.recordEvent(userId, m.id, 'bet')
     return { bet: this.betRow(this.db.prepare("SELECT * FROM paper_bets WHERE id = ?").get(id) as unknown as BetRow) }
   }
@@ -409,7 +420,7 @@ export class Service {
   cashoutQuote(userId: string, marketId: string, outcomeIndex?: number | null): { quote: CashoutQuote } | { block: GuardrailBlock } {
     const m = this.store.get(marketId)
     if (!m) return { block: { ok: false, code: 'MARKET_CLOSED', message: 'Market unavailable' } }
-    if (m.closed || m.ended) return { block: { ok: false, code: 'MARKET_CLOSED', message: 'Market closed' } }
+    if (!this.isOpen(m)) return { block: { ok: false, code: 'MARKET_CLOSED', message: 'Market closed' } }
     const idx = outcomeIndex ?? this.positionFor(userId, m)?.outcomeIndex
     const rows =
       idx == null
@@ -455,7 +466,7 @@ export class Service {
       | undefined
     if (!q || q.used) return { block: { ok: false, code: 'UNKNOWN_QUOTE', message: 'Quote not found' } }
     const m = this.store.get(q.market_id)
-    if (!m || m.closed || m.ended) return { block: { ok: false, code: 'MARKET_CLOSED', message: 'Market closed' } }
+    if (!m || !this.isOpen(m)) return { block: { ok: false, code: 'MARKET_CLOSED', message: 'Market closed' } }
     const s = this.getSettings(userId)
     const price = m.outcomes[q.outcome_index]!.price
     const c = checkConfirm({ now, expiresAt: q.expires_at, quotedPrice: q.price, currentPrice: price, confirmation, settings: s.guardrails })
@@ -513,12 +524,49 @@ export class Service {
     return n
   }
 
+  /**
+   * Live mode: settle from Polymarket's own resolution, by conditionId. This is what closes a bet
+   * whose market left the open feeds (finished, resolved, or voided), and it works after a restart
+   * because it needs nothing but the bet row. Voided markets (0.5 / 0.5) refund the stake.
+   */
+  async settleResolved(): Promise<number> {
+    if (this.opts.demo && !this.opts.resolve) return 0
+    const open = this.db.prepare("SELECT * FROM paper_bets WHERE status = 'open'").all() as unknown as Array<BetRow & { user_id: string; yes_leg: number }>
+    const byEvent = new Map<string, typeof open>()
+    for (const r of open) {
+      const m = this.store.get(r.market_id)
+      if (m && this.isOpen(m)) continue // still trading: nothing to look up
+      byEvent.set(r.event_id, [...(byEvent.get(r.event_id) ?? []), r])
+    }
+    let n = 0
+    for (const [eventId, bets] of byEvent) {
+      const res = await (this.opts.resolve ?? fetchResolution)(eventId).catch(() => null)
+      if (!res) continue
+      for (const r of bets) {
+        const how = res.get(r.condition_id)
+        const price = how?.closed ? how.prices[r.yes_leg ? 0 : r.outcome_index] : undefined
+        if (price == null) continue
+        const status = price >= 0.99 ? 'won' : price <= 0.01 ? 'lost' : 'void'
+        const value = status === 'won' ? r.shares : status === 'lost' ? 0 : r.stake
+        const done = this.db
+          .prepare("UPDATE paper_bets SET status = ?, closed_at = ?, close_price = ?, close_value = ? WHERE id = ? AND status = 'open'")
+          .run(status, this.clock.now(), price, value, r.id)
+        if (!done.changes) continue
+        n++
+        const bet = this.betRow(this.db.prepare('SELECT * FROM paper_bets WHERE id = ?').get(r.id) as unknown as BetRow)
+        for (const fn of this.userListeners) fn(r.user_id, { type: 'settled', bet })
+      }
+    }
+    return n
+  }
+
   private betRow(r: BetRow): PaperBet {
     const m = this.store.get(r.market_id)
     const price = m?.outcomes[r.outcome_index]?.price ?? r.price
     let status: PaperBet['status'] = r.status as PaperBet['status']
     if (status === 'open' && m && (m.ended || m.closed) && (price >= 0.99 || price <= 0.01)) status = price >= 0.99 ? 'won' : 'lost'
-    const value = status === 'sold' ? (r.close_value ?? 0) : status === 'won' ? r.shares : status === 'lost' ? 0 : Math.round(r.shares * price * 100) / 100
+    const value =
+      status === 'sold' ? (r.close_value ?? 0) : status === 'won' ? r.shares : status === 'lost' ? 0 : status === 'void' ? (r.close_value ?? r.stake) : Math.round(r.shares * price * 100) / 100
     return {
       id: r.id,
       marketId: r.market_id,
@@ -549,9 +597,11 @@ export class Service {
     this.settleOpen()
     const s = this.getSettings(userId)
     const now = this.clock.now()
-    const bets = (this.db.prepare('SELECT * FROM paper_bets WHERE user_id = ? ORDER BY placed_at DESC LIMIT 100').all(userId) as unknown as BetRow[]).map((r) => this.betRow(r))
-    const open = bets.filter((b) => b.status === 'open')
-    const settled = bets.filter((b) => b.status !== 'open')
+    // Totals cover every bet; the list the phone shows is the latest 100.
+    const all = (this.db.prepare('SELECT * FROM paper_bets WHERE user_id = ? ORDER BY placed_at DESC, rowid DESC').all(userId) as unknown as BetRow[]).map((r) => this.betRow(r))
+    const bets = all.slice(0, 100)
+    const open = all.filter((b) => b.status === 'open')
+    const settled = all.filter((b) => b.status !== 'open')
     const positions = s.walletAddress ? await this.store.positions(s.walletAddress) : []
     return {
       paper: {
@@ -611,17 +661,31 @@ export function matchOutcome(m: Market, said: string): number | null {
   const s = said.toLowerCase().trim()
   if (!s) return null
   const words = s.split(/\s+/)
-  let best: { i: number; score: number } | null = null
-  m.outcomes.forEach((o, i) => {
+  const namesOf = (i: number) => {
+    const o = m.outcomes[i]!
     const team = teamAt(m, i)
-    const names = [o.label, team?.alias, team?.name, team?.abbr, ...(o.label === 'Draw' ? ['tie', 'draw'] : [])].filter(Boolean).map((x) => x!.toLowerCase())
+    return [o.label, team?.alias, team?.name, team?.abbr, ...(o.label === 'Draw' ? ['tie', 'draw'] : [])].filter(Boolean).map((x) => x!.toLowerCase())
+  }
+  // A word both sides carry ("New" York / "New" England, "Manchester" United / City) tells nothing.
+  const wordsOf = m.outcomes.map((_, i) => new Set(namesOf(i).flatMap((n) => n.split(/\s+/)).filter((w) => w.length > 2)))
+  const shared = new Set([...(wordsOf[0] ?? [])].filter((w) => wordsOf.slice(1).some((set) => set.has(w))))
+  let best: { i: number; score: number } | null = null
+  let tie = false
+  m.outcomes.forEach((_, i) => {
     let score = 0
-    for (const n of names) {
-      if (s === n) score = Math.max(score, 10)
-      else if (n.split(/\s+/).some((p) => words.includes(p) && p.length > 2)) score = Math.max(score, 6)
+    for (const n of namesOf(i)) {
+      if (s === n || s === `the ${n}`) score = Math.max(score, 100)
       else if (words.includes(n)) score = Math.max(score, 5)
     }
-    if (score > (best?.score ?? 0)) best = { i, score }
+    // Otherwise: how many of this side's own words were said.
+    const own = [...wordsOf[i]!].filter((w) => !shared.has(w) && words.includes(w)).length
+    score = Math.max(score, own * 6)
+    if (score > 0 && score === best?.score) tie = true
+    if (score > (best?.score ?? 0)) {
+      best = { i, score }
+      tie = false
+    }
   })
-  return (best as { i: number; score: number } | null)?.i ?? null
+  // Two sides equally likely: no guess. The wearer picks on the confirm screen instead.
+  return tie ? null : ((best as { i: number; score: number } | null)?.i ?? null)
 }

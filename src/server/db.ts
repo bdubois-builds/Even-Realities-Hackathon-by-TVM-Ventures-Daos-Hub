@@ -108,6 +108,8 @@ export function openDb(path: string): Db {
   addColumn(db, 'paper_bets', 'closed_at', 'INTEGER')
   addColumn(db, 'paper_bets', 'close_price', 'REAL')
   addColumn(db, 'paper_bets', 'close_value', 'REAL')
+  // 1 when condition_id is the Yes/No leg of one outcome (soccer 1X2): its Yes price settles the bet.
+  addColumn(db, 'paper_bets', 'yes_leg', 'INTEGER NOT NULL DEFAULT 0')
   return db
 }
 

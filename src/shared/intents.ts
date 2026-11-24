@@ -48,6 +48,8 @@ export function normalize(text: string): string {
     .replace(/[’‘]/g, "'")
     .replace(/[“”"]/g, '')
     .replace(/(\d),(\d{3})/g, '$1$2')
+    // "twenty-five" is how STT writes it; the number parser reads words.
+    .replace(/\b(twenty|thirty|forty|fourty|fifty|sixty|seventy|eighty|ninety)-(one|two|three|four|five|six|seven|eight|nine)\b/g, '$1 $2')
     .replace(/\$\s*(\d+(?:\.\d+)?)/g, '$1 dollars')
     .replace(/[!?.,;:]+(\s|$)/g, ' ')
     .replace(/\s+/g, ' ')
@@ -139,13 +141,21 @@ function parseBet(t: string): Intent | null {
     /^\d+(?:\.\d+)?\s*(?:dollars?|bucks?)?\s+on\b/.test(t) || /^(?:a\s+)?(?:fiver|tenner)\s+on\b/.test(t)
   if (!hasVerb && !startsWithAmountOn) return null
   if (!hasVerb && stake == null) return null
+  // A question that happens to contain "bet", "put", "place" or "back" ("is this a good bet",
+  // "how much did I put on PSG", "what place are the Bucks in") asks; it does not stake money.
+  if (/^(?:is|are|was|were|did|does|do|how|what|whats|what's|why|when|who|whos|who's|where|will)\b/.test(t)) return null
   // Commands like "go back" or "take me to live" are not bets.
   if (/\b(go back|take me|go to|go live)\b/.test(t)) return null
 
   let outcome: string | null = null
   let market: string | null = null
 
-  const onMatch = t.match(/\bon\s+(.+)$/)
+  const sideFirst = t.match(/\b(yes|no)\s+(?:on|for)\s+(.+)$/)
+  const onMatch = sideFirst ? null : t.match(/\bon\s+(.+)$/)
+  if (sideFirst) {
+    outcome = sideFirst[1]!
+    market = cleanTarget(sideFirst[2]!)
+  }
   if (onMatch) outcome = cleanTarget(onMatch[1]!)
   if (!outcome) {
     const backMatch = t.match(/\bback\s+(?:the\s+)?(.+?)(?:\s+(?:for|with)\s+\d.*)?$/)
@@ -155,7 +165,7 @@ function parseBet(t: string): Intent | null {
     const takeMatch = t.match(/\b(?:take|buy)\s+(?:the\s+)?(.+?)(?:\s+(?:for|with)\s+\d.*)?$/)
     if (takeMatch) outcome = cleanTarget(takeMatch[1]!)
   }
-  if (outcome) {
+  if (outcome && !sideFirst) {
     // "yes on bitcoin above 100k" or "bitcoin above 100k yes"
     const yn = outcome.match(/^(yes|no)\s+(?:on|for)\s+(.+)$/) ?? outcome.match(/^(.+?)\s+(yes|no)$/)
     if (yn) {
@@ -188,7 +198,12 @@ export function parseIntent(raw: string): Intent {
     return { type: 'portfolio' }
 
   // "share it", "post it to the group", "send my bet to telegram" → share the last paper bet.
-  if (/\b(share|post)\b/.test(t) || /^send (?:it|this|that|my bet)\b/.test(t)) return { type: 'share' }
+  if (
+    /^(?:please )?(?:share|post|send)(?: (?:it|this|that|(?:my|the) (?:paper )?(?:bet|win|cash ?out|result)))?(?: please| now)?$/.test(t) ||
+    /^(?:please )?(?:share|post|send) (?:it|this|that|(?:my|the) (?:paper )?(?:bet|win|cash ?out|result))\b/.test(t) ||
+    /\b(?:share|post|send)\b.*\b(?:to|with|in|on) (?:the |my |our )?(?:group|telegram|watch ?party|party|chat|friends)\b/.test(t)
+  )
+    return { type: 'share' }
 
   const bet = parseBet(t)
   if (bet) return bet
@@ -206,6 +221,8 @@ export function parseIntent(raw: string): Intent {
     t.match(/\bwhat'?s the score(?:\s+(?:in|of|for)\s+(.+))?$/)
   if (ask) {
     const q = cleanTarget((ask[1] ?? '').replace(/\s+(?:win|winning|odds)$/, ''))
+    // No target named: "what's the score" means the game on screen.
+    if (!q && /\bscore\b/.test(t)) return { type: 'ask', query: 'score' }
     return { type: 'ask', query: q || t }
   }
   if (/\b(odds|chance|price|score)\b/.test(t)) return { type: 'ask', query: t }

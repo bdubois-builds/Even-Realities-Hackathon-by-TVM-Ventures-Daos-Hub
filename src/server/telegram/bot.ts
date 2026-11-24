@@ -26,6 +26,8 @@ import type { InlineButton, ReplyMarkup, TelegramApi, TgCallbackQuery, TgMessage
 const PAIR_TTL_MS = 10 * 60_000
 const MUTE_MS = 2 * 3600_000
 const STALE_MS = 2 * 60_000
+/** A goal at the same score is the same goal for this long; later it is a new one (the first was ruled out). */
+const MOMENT_ONCE_MS = 10 * 60_000
 /** Paper dollars behind each "back this side" button in a group. */
 const PARTY_STAKE = 10
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
@@ -58,6 +60,18 @@ interface LinkRow {
   alerts: number
   share_chat_id: string | null
   share_title: string | null
+}
+
+/** What to store for a Telegram user: their @username, or "~First name" when they have none. */
+function storedName(from: { username?: string; first_name?: string } | undefined): string | null {
+  if (from?.username) return from.username
+  return from?.first_name ? `~${from.first_name.slice(0, 32)}` : null
+}
+
+/** How a linked user is named in a message. Never invents an @mention out of a first name. */
+function displayName(l: { username: string | null } | undefined, fallback = 'A friend'): string {
+  if (!l?.username) return fallback
+  return l.username.startsWith('~') ? l.username.slice(1) : `@${l.username}`
 }
 
 export class TelegramBot {
@@ -154,8 +168,12 @@ export class TelegramBot {
             await this.handleUpdate(u).catch((e) => this.log(`update failed: ${(e as Error).message}`))
           }
         } catch (e) {
-          this.log(`poll error: ${(e as Error).message}`)
-          await new Promise((r) => setTimeout(r, 3000))
+          const msg = (e as Error).message
+          this.log(`poll error: ${msg}`)
+          // Honour Telegram's "retry after N"; back off longer when another instance is polling this bot (409).
+          const asked = Number(msg.match(/retry after (\d+)/i)?.[1])
+          const wait = asked > 0 ? Math.min(asked, 120) * 1000 : /conflict|409/i.test(msg) ? 15_000 : 3000
+          await new Promise((r) => setTimeout(r, wait))
         }
       }
     }
@@ -173,7 +191,7 @@ export class TelegramBot {
 
   // ------------------------------------------------------------ pairing & status
   createPairing(userId: string): { code: string; deepLink: string | null; botUsername: string | null; expiresAt: number } {
-    const now = this.clock.now()
+    const now = Date.now() // real time: the demo clock runs fast and rewinds, a pairing code must not
     this.db.prepare('DELETE FROM telegram_pairing WHERE user_id = ? OR expires_at < ?').run(userId, now)
     let code = ''
     for (let i = 0; i < 6; i++) code += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]
@@ -212,7 +230,7 @@ export class TelegramBot {
       enabled: true,
       botUsername: this.username,
       linked: Boolean(l),
-      username: l?.username ?? null,
+      username: l?.username ? l.username.replace(/^~/, '') : null,
       alerts: Boolean(l?.alerts),
       shareTarget: l ? (l.share_title ?? 'your private chat') : null,
     }
@@ -224,15 +242,20 @@ export class TelegramBot {
   }
 
   // ------------------------------------------------------------ inbound messages
+  private remember(chatId: string | number, kind: 'text' | 'photo', text: string): void {
+    this.outbox.push({ chatId: String(chatId), kind, text })
+    if (this.outbox.length > 200) this.outbox.splice(0, this.outbox.length - 200)
+  }
+
   private async send(chatId: string | number, text: string, markup?: ReplyMarkup): Promise<void> {
-    this.outbox.push({ chatId: String(chatId), kind: 'text', text })
+    this.remember(chatId, 'text', text)
     await this.api.sendMessage(chatId, text, markup)
   }
 
   private async sendCard(chatId: string | number, img: Gray4, caption: string, markup?: ReplyMarkup): Promise<void> {
     const big = img.scaled(2)
     const png = encodePng(levelsToGreenRgba(big.toLevels()), big.w, big.h, 4, (raw) => new Uint8Array(deflateSync(raw, { level: 6 })))
-    this.outbox.push({ chatId: String(chatId), kind: 'photo', text: caption })
+    this.remember(chatId, 'photo', caption)
     await this.api.sendPhoto(chatId, png, caption, markup)
   }
 
@@ -243,7 +266,10 @@ export class TelegramBot {
       return
     }
     const [head = '', ...rest] = text.split(/\s+/)
-    const cmd = head.slice(1).split('@')[0]!.toLowerCase()
+    const [cmdRaw = '', forBot] = head.slice(1).split('@')
+    // "/portfolio@SomeOtherBot" in a group is for that bot, not for us.
+    if (forBot && this.username && forBot.toLowerCase() !== this.username.toLowerCase()) return
+    const cmd = cmdRaw.toLowerCase()
     const arg = rest.join(' ').trim()
     // Command name only — never the arguments.
     this.log(`cmd=/${cmd} chat=${m.chat.type}`)
@@ -281,7 +307,7 @@ export class TelegramBot {
         this.joinParty(m.chat.id, linked.user_id)
         return this.send(
           m.chat.id,
-          `🟢 Watch party set. Paper bets ${linked.username ? `@${linked.username}` : 'you'} share from the glasses will post here. Anyone can back a side with the buttons under a card; /leaderboard ranks the party.`,
+          `🟢 Watch party set. Paper bets ${displayName(linked, 'you')} share from the glasses will post here. Anyone can back a side with the buttons under a card; /leaderboard ranks the party.`,
         )
       case 'leaderboard':
       case 'party':
@@ -298,7 +324,7 @@ export class TelegramBot {
   private async pair(m: TgMessage, code: string): Promise<void> {
     if (m.chat.type !== 'private') return this.send(m.chat.id, 'Open the link in a private chat with me to pair your glasses.')
     const row = this.db.prepare('SELECT user_id, expires_at FROM telegram_pairing WHERE code = ?').get(code) as { user_id: string; expires_at: number } | undefined
-    if (!row || row.expires_at < this.clock.now()) return this.send(m.chat.id, 'That pairing code expired. Get a fresh one on the OddsUp phone screen.')
+    if (!row || row.expires_at < Date.now()) return this.send(m.chat.id, 'That pairing code expired. Get a fresh one on the OddsUp phone screen.')
     const prev =
       this.link(row.user_id) ??
       (this.db.prepare('SELECT * FROM telegram_links WHERE chat_id = ? ORDER BY linked_at DESC').get(String(m.chat.id)) as LinkRow | undefined)
@@ -315,7 +341,7 @@ export class TelegramBot {
          VALUES (?, ?, ?, ?, 1, ?, ?, ?)
          ON CONFLICT(user_id) DO UPDATE SET chat_id = excluded.chat_id, tg_user_id = excluded.tg_user_id, username = excluded.username, linked_at = excluded.linked_at`,
       )
-      .run(row.user_id, String(m.chat.id), m.from ? String(m.from.id) : null, m.from?.username ?? m.from?.first_name ?? null, prev?.share_chat_id ?? null, prev?.share_title ?? null, Date.now())
+      .run(row.user_id, String(m.chat.id), m.from ? String(m.from.id) : null, storedName(m.from), prev?.share_chat_id ?? null, prev?.share_title ?? null, Date.now())
     this.db.prepare('DELETE FROM telegram_pairing WHERE code = ?').run(code)
     this.log('linked')
     await this.send(
@@ -353,10 +379,10 @@ export class TelegramBot {
   private userFor(from: { id: number; username?: string; first_name?: string }): LinkRow {
     const known = this.linkByTelegramUser(from.id)
     if (known) return known
-    const { userId } = this.service.createSession(null)
+    const { userId } = this.service.createSession()
     this.db
       .prepare('INSERT INTO telegram_links (user_id, chat_id, tg_user_id, username, alerts, linked_at) VALUES (?, ?, ?, ?, 0, ?)')
-      .run(userId, String(from.id), String(from.id), from.username ?? from.first_name ?? null, Date.now())
+      .run(userId, String(from.id), String(from.id), storedName(from), Date.now())
     return this.link(userId)!
   }
 
@@ -373,14 +399,14 @@ export class TelegramBot {
     const placed = this.service.confirm(who.user_id, quote.quote.quoteId, 'tap')
     if ('block' in placed) return void (await this.api.answerCallbackQuery(q.id, `Not placed: ${placed.block.message}`))
     const b = placed.bet
-    const name = who.username ? `@${who.username}` : 'A friend'
+    const name = displayName(who)
     await this.api.answerCallbackQuery(q.id, `PAPER bet placed: ${money(b.stake)} on ${b.outcomeLabel} at ${cents(b.price)}`)
     const chat = q.message?.chat
     let versus = ''
     if (sharer && sharer !== who.user_id) {
       const theirs = this.service.positionFor(sharer, market)
-      const sharerName = this.link(sharer)?.username
-      if (theirs && sharerName) versus = theirs.outcomeIndex === outcomeIndex ? ` · with @${sharerName}` : ` · against @${sharerName}`
+      const sharerLink = this.link(sharer)
+      if (theirs && sharerLink?.username) versus = `${theirs.outcomeIndex === outcomeIndex ? ' · with ' : ' · against '}${displayName(sharerLink)}`
       // The wearer reads it on the glasses (only while that card is on screen).
       this.service.notifyUser(sharer, { type: 'social', marketId: market.id, text: `${name}: ${money(b.stake)} on ${b.outcomeLabel}` })
     }
@@ -400,7 +426,7 @@ export class TelegramBot {
       const l = this.link(user_id)
       if (!l) continue
       const p = (await this.service.portfolio(user_id)).paper
-      rows.push({ name: l.username ? `@${l.username}` : 'A friend', pnl: Math.round((p.openValue - p.openStake + p.realizedPnl) * 100) / 100, open: p.openCount })
+      rows.push({ name: displayName(l), pnl: Math.round((p.openValue - p.openStake + p.realizedPnl) * 100) / 100, open: p.openCount })
     }
     if (!rows.length) return this.send(m.chat.id, 'No paper bets in this party yet. Share one from the glasses, or tap a side under a card.')
     rows.sort((a, b) => b.pnl - a.pnl || a.name.localeCompare(b.name))
@@ -475,7 +501,7 @@ export class TelegramBot {
     const where = market ? (await this.service.cardFor(market, market.live ? 'live' : 'signal', userId)).fact : ''
     const matchTitle = market ? (await this.service.cardFor(market, 'live', userId)).title : bet.title
     const fact = [matchTitle, where].filter(Boolean).join(' · ')
-    const who = l.username ? `@${l.username}` : 'A friend'
+    const who = displayName(l)
     const target = l.share_chat_id ?? l.chat_id
     if (bet.status !== 'open') {
       // A closed bet shares its result: one cash-out may have closed several bets at once.
@@ -528,7 +554,7 @@ export class TelegramBot {
       const key = moment ? `${coolKey}|${moment}` : coolKey
       const prev = this.lastAlert.get(key)
       const prevCool = this.lastAlert.get(coolKey)
-      if (prev != null && (moment || now - prev < this.opts.alertCooldownSec * 1000)) continue
+      if (prev != null && (moment ? moment === 'final' || now - prev < MOMENT_ONCE_MS : now - prev < this.opts.alertCooldownSec * 1000)) continue
       // Reserve before any await, so concurrent updates (match + winner market) can't double-send;
       // a goal also starts the cooldown so its follow-up odds swing doesn't send a second message.
       this.lastAlert.set(key, now)
@@ -548,10 +574,19 @@ export class TelegramBot {
       const betLine = bets.length ? `Your paper: ${bets.map((b) => `${money(b.stake)} on ${b.outcomeLabel} at ${cents(b.price)}`).join(', ')}` : 'In your Polymarket wallet'
       const lead = `${TOPIC_EMOJI[market.topics[0] as Topic] ?? '📈'} ${u.highlight}`
       chats.add(l.chat_id)
-      await this.sendCard(l.chat_id, marketCardImage(card, curve, u.highlight ?? card.fact), `${lead}\n${this.caption(card)}\n${betLine}\n(Your glasses app is off — open OddsUp to follow live.)`, {
-        inline_keyboard: [[{ text: '🔕 Mute this game', callback_data: `mute:${game}` }, this.polymarketButton(market)]],
-      })
-      sent++
+      try {
+        await this.sendCard(l.chat_id, marketCardImage(card, curve, u.highlight ?? card.fact), `${lead}\n${this.caption(card)}\n${betLine}\n(Your glasses app is off — open OddsUp to follow live.)`, {
+          inline_keyboard: [[{ text: '🔕 Mute this game', callback_data: `mute:${game}` }, this.polymarketButton(market)]],
+        })
+        sent++
+      } catch (e) {
+        // Blocked bot, rate limit, network: release the reservation so the next update can try again,
+        // and carry on with the other recipients.
+        restore(this.lastAlert, key, prev)
+        restore(this.lastAlert, coolKey, prevCool)
+        if (/forbidden|blocked|chat not found/i.test((e as Error).message)) this.db.prepare('UPDATE telegram_links SET alerts = 0 WHERE user_id = ?').run(l.user_id)
+        this.log(`alert not delivered: ${(e as Error).message}`)
+      }
     }
     if (sent) this.log(`alerts sent=${sent}`)
     return sent

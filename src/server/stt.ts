@@ -37,6 +37,7 @@ export function parseWav(buf: Uint8Array): WavInfo {
     const id = tag(off)
     const size = dv.getUint32(off + 4, true)
     if (id === 'fmt ') {
+      if (off + 24 > buf.length) throw new SttError(415, 'truncated fmt chunk')
       const format = dv.getUint16(off + 8, true)
       if (format !== 1) throw new SttError(415, 'expected PCM')
       fmt = { channels: dv.getUint16(off + 10, true), sampleRate: dv.getUint32(off + 12, true), bitsPerSample: dv.getUint16(off + 22, true) }

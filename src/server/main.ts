@@ -71,7 +71,11 @@ async function main() {
     const rewind = () => {
       store.reset()
       hub.reset()
+      // Rebuild the match up to the start minute without telling anyone: connected glasses must
+      // not be flooded with an hour of old updates, and old goals are not news.
+      hub.muted = true
       if (store.replay && startAt > meta.t0) runReplay(store.replay, hub, 0, startAt)
+      hub.muted = false
       hub.reset()
       clock.reset(startAt)
       driver?.seek(startAt)
@@ -88,10 +92,17 @@ async function main() {
       telegram?.resetAlerts()
       rewind()
     }
-    const driver = store.replay ? new ReplayDriver(store.replay, hub, () => clock.now(), () => {
-      telegram?.resetAlerts() // the replay loops: the same goals are news again
+    /** The replay reached its end and starts over: time went backwards, so the paper ledger must not be read against it. */
+    const loop = () => {
+      // Open bets were priced on a game that just restarted: refund them. Age everything, so the
+      // cool-down and the daily cap (both measured on the replay clock) start fresh with the new loop.
+      db.prepare("UPDATE paper_bets SET status = 'void', close_value = stake, closed_at = ? WHERE status = 'open'").run(startAt)
+      db.prepare("UPDATE paper_bets SET day_key = 'earlier-loop', placed_at = MIN(placed_at, ?)").run(startAt - 3600_000)
+      db.exec('DELETE FROM quotes; DELETE FROM telegram_mutes;')
+      telegram?.resetAlerts() // the same goals are news again
       rewind()
-    }) : null
+    }
+    const driver = store.replay ? new ReplayDriver(store.replay, hub, () => clock.now(), loop) : null
     rewind()
     driver?.start()
     const presence = new Presence()
@@ -133,9 +144,15 @@ async function main() {
   const service = new Service(db, store, systemClock, brain, { demo: false })
   const presence = new Presence()
   const telegram = await startTelegram(cfg, db, service, hub, presence, systemClock)
+  // Paper bets settle from Polymarket's resolution once their market leaves the open feeds.
+  setInterval(() => void service.settleResolved().catch(() => undefined), 60_000)
   const server = createApp({ cfg, service, hub, stt, mockStt, presence, telegram })
   server.listen(cfg.port, cfg.host, () => console.log(`OddsUp backend (LIVE Polymarket, stt=${stt.name}, brain=${brain.mode}, telegram=${cfg.telegramMode}) on :${cfg.port}`))
 }
+
+// A bug in one request or one upstream frame should cost that request, not the service.
+process.on('unhandledRejection', (err) => console.error(`unhandled rejection: ${(err as Error)?.message ?? err}`))
+process.on('uncaughtException', (err) => console.error(`uncaught exception: ${err.message}`))
 
 main().catch((err) => {
   console.error(err)

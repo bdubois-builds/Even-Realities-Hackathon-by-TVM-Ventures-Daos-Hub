@@ -95,7 +95,8 @@ export class Api {
   }
 
   health = () => this.req<Health>('GET', '/v1/health')
-  session = (evenUid: string | null) => this.req<{ token: string; userId: string }>('POST', '/v1/session', { evenUid })
+  /** An opaque device session. No account id is sent: the token stored on the device is the only credential. */
+  session = () => this.req<{ token: string; userId: string }>('POST', '/v1/session', {})
   launch = () => this.req<LaunchPayload>('GET', '/v1/launch')
   live = () => this.req<{ cards: Card[] }>('GET', '/v1/live')
   signals = () => this.req<{ cards: Card[] }>('GET', '/v1/signals')

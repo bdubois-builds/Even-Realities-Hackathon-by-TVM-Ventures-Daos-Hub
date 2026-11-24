@@ -322,6 +322,32 @@ export async function searchEvents(query: string, limit = 5): Promise<GammaEvent
   return (res.events ?? []).map((e) => trimEvent(e)).filter((e) => !isSubEvent(e))
 }
 
+export interface Resolution {
+  /** Polymarket closed the market (UMA resolved). */
+  closed: boolean
+  /** Final outcome prices in Gamma's outcome order (Yes first for Yes/No markets): 1 / 0, or 0.5 / 0.5 when voided. */
+  prices: number[]
+}
+
+/** conditionId → how that market resolved, for every market of the event (open or closed). */
+export async function fetchResolution(eventId: string): Promise<Map<string, Resolution>> {
+  const e = await getJson<{ markets?: Array<Record<string, unknown>> }>(`${GAMMA}/events/${encodeURIComponent(eventId)}`)
+  const out = new Map<string, Resolution>()
+  for (const m of e.markets ?? []) {
+    const id = typeof m.conditionId === 'string' ? m.conditionId : null
+    if (!id) continue
+    let prices: number[] = []
+    try {
+      const raw = typeof m.outcomePrices === 'string' ? (JSON.parse(m.outcomePrices) as unknown) : m.outcomePrices
+      if (Array.isArray(raw)) prices = raw.map((x) => Number(x)).filter((x) => Number.isFinite(x))
+    } catch {
+      /* unparsable prices: treated as not resolved */
+    }
+    out.set(id, { closed: m.closed === true && prices.length >= 2, prices })
+  }
+  return out
+}
+
 export interface ProfileHit {
   name: string | null
   pseudonym: string | null

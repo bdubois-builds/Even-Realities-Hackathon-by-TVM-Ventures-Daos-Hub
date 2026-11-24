@@ -20,9 +20,8 @@ async function session(api: Api, host: GlassesHost): Promise<void> {
       if (!(err instanceof ApiError && err.status === 401)) throw err
     }
   }
-  // No Google sign-in (blocked in the WebView): an opaque device session,
-  // optionally linked to the Even account uid provided by the host app.
-  const { token } = await api.session(await host.userUid())
+  // No Google sign-in (blocked in the WebView) and no account id: an opaque device session.
+  const { token } = await api.session()
   api.setToken(token)
   await host.setItem(TOKEN_KEY, token)
 }

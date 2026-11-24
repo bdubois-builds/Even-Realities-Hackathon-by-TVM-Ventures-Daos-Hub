@@ -75,7 +75,28 @@ export abstract class MarketStore {
     return this.liveIds.flatMap((id) => this.markets.get(id)?.outcomes.map((o) => o.tokenId) ?? [])
   }
 
+  /** Real time of the last WebSocket tick per market (live mode): newer than any 30 s Gamma snapshot. */
+  protected touched = new Map<string, number>()
+  /** Whether a fresh snapshot may be overruled by more recent WebSocket state (live store only). */
+  protected keepLiveState = false
+
+  /** Is this market's data current enough to quote on? (Fixtures always are; the live store checks its feeds.) */
+  isFresh(_marketId: string): boolean {
+    return true
+  }
+
   protected index(m: Market, gameId?: number | null): void {
+    const prev = this.markets.get(m.id)
+    const at = this.touched.get(m.id)
+    if (this.keepLiveState && prev && at != null && Date.now() - at < 90_000 && prev.outcomes.length === m.outcomes.length) {
+      // The sockets are ahead of Gamma's snapshot: keep their prices and score, or a goal would be undone and re-announced.
+      m.outcomes = m.outcomes.map((o, i) => ({ ...o, price: prev.outcomes[i]!.price }))
+      if (prev.game) {
+        m.game = prev.game
+        m.live = prev.live
+        m.ended = prev.ended
+      }
+    }
     this.markets.set(m.id, m)
     m.outcomes.forEach((o, index) => this.byToken.set(o.tokenId, { marketId: m.id, index }))
     if (gameId) {
@@ -85,7 +106,8 @@ export abstract class MarketStore {
     }
   }
 
-  protected ingestEvents(live: GammaEvent[], top: GammaEvent[]): void {
+  /** `top === null` means "no fresh top list this time": the signal candidates we have stay. */
+  protected ingestEvents(live: GammaEvent[], top: GammaEvent[] | null): void {
     const liveIds: string[] = []
     for (const e of live) {
       if (isSubEvent(e)) continue
@@ -93,6 +115,11 @@ export abstract class MarketStore {
       if (!m) continue
       this.index(m, e.gameId)
       liveIds.push(m.id)
+    }
+    this.liveIds = liveIds
+    if (!top) {
+      this.signalIds = this.signalIds.filter((id) => !liveIds.includes(id) && this.markets.has(id))
+      return
     }
     const signalIds: string[] = []
     for (const e of top) {
@@ -103,7 +130,6 @@ export abstract class MarketStore {
         signalIds.push(m.id)
       }
     }
-    this.liveIds = liveIds
     this.signalIds = signalIds
   }
 
@@ -111,6 +137,7 @@ export abstract class MarketStore {
   applyPrice(marketId: string, index: number, p: number, ts: number): Market | undefined {
     const m = this.markets.get(marketId)
     if (!m) return undefined
+    this.touched.set(marketId, Date.now())
     const prices = m.outcomes.map((o) => o.price)
     prices[index] = p
     if (m.outcomes.length === 2) prices[1 - index] = Math.round((1 - p) * 1000) / 1000
@@ -129,6 +156,7 @@ export abstract class MarketStore {
   applyGame(marketId: string, game: GameState): Market | undefined {
     const m = this.markets.get(marketId)
     if (!m) return undefined
+    this.touched.set(marketId, Date.now())
     m.game = game
     m.live = game.live && !game.ended
     m.ended = game.ended
@@ -280,6 +308,25 @@ export class PolymarketStore extends MarketStore {
   private lastLive = 0
   private lastTop = 0
   private posCache = new Map<string, { at: number; v: WalletPosition[] }>()
+  /** When Gamma last listed each market as open. A market that drops out of the feeds has closed or been delisted. */
+  private seenAt = new Map<string, number>()
+  protected override keepLiveState = true
+
+  protected override index(m: Market, gameId?: number | null): void {
+    super.index(m, gameId)
+    this.seenAt.set(m.id, Date.now())
+  }
+
+  /**
+   * Live games are re-listed every 30 s and the rest every 5 min. A market Gamma stopped listing
+   * keeps its last price in memory, so it must not be quoted: it has most likely resolved.
+   */
+  override isFresh(marketId: string): boolean {
+    const at = this.seenAt.get(marketId)
+    if (at == null) return false
+    const m = this.markets.get(marketId)
+    return Date.now() - at < (m?.live ? 120_000 : 15 * 60_000)
+  }
 
   async init(): Promise<void> {
     await this.refresh(true)
@@ -298,10 +345,32 @@ export class PolymarketStore extends MarketStore {
       live?.filter((e) => e.period !== 'SUS' && (!e.startTime || now - Date.parse(e.startTime) < 12 * 3600_000)) ?? null
     if (liveEvents) this.lastLive = now
     if (top) this.lastTop = now
-    // Preserve live-updated state for markets we already track.
-    const keep = new Map(this.markets)
-    this.ingestEvents(liveEvents ?? this.liveIds.map((id) => eventShell(keep.get(id)!)).filter(Boolean), top ?? [])
-    if (!top) for (const id of this.signalIds) if (!this.markets.has(id) && keep.has(id)) this.markets.set(id, keep.get(id)!)
+    if (!liveEvents) {
+      // The live fetch failed: keep the games we track exactly as they are (legs, score, prices).
+      if (top) this.ingestTopOnly(top)
+      return
+    }
+    const wasLive = new Set(this.liveIds)
+    this.ingestEvents(liveEvents, top)
+    // A game that left the live feed is over (or suspended): stop showing it as live.
+    for (const id of wasLive) {
+      const m = this.markets.get(id)
+      if (m && !this.liveIds.includes(id)) m.live = false
+    }
+  }
+
+  private ingestTopOnly(top: GammaEvent[]): void {
+    const live = this.liveIds
+    const ids: string[] = []
+    for (const e of top) {
+      if (isSubEvent(e) || e.live) continue
+      for (const m of allMarkets(e)) {
+        if (live.includes(m.id)) continue
+        this.index(m, null)
+        ids.push(m.id)
+      }
+    }
+    this.signalIds = ids
   }
 
   async search(query: string): Promise<Market[]> {
@@ -322,9 +391,14 @@ export class PolymarketStore extends MarketStore {
   async positions(wallet: string): Promise<WalletPosition[]> {
     const hit = this.posCache.get(wallet)
     if (hit && Date.now() - hit.at < 60_000) return hit.v
-    const v = await fetchPositions(wallet).catch(() => hit?.v ?? [])
-    this.posCache.set(wallet, { at: Date.now(), v })
-    return v
+    try {
+      const v = await fetchPositions(wallet)
+      this.posCache.set(wallet, { at: Date.now(), v })
+      return v
+    } catch {
+      // Not cached: a blip must not hide the wallet for a whole minute.
+      return hit?.v ?? []
+    }
   }
 
   protected async loadCurve(m: Market): Promise<Series> {
@@ -339,40 +413,5 @@ export class PolymarketStore extends MarketStore {
       ),
     )
     return this.mergeHistories(m, m.outcomes.length === 2 ? [hist[0], undefined] : hist)
-  }
-}
-
-/** Rebuild a minimal Gamma event from a stored market (used when a refresh fails). */
-function eventShell(m: Market | undefined): GammaEvent {
-  if (!m) return { id: '', slug: '', title: '' }
-  return {
-    id: m.eventId,
-    slug: m.eventSlug,
-    title: m.eventTitle,
-    sport: { sport: m.game?.league ?? null },
-    live: m.live,
-    ended: m.ended,
-    score: m.game?.score ?? null,
-    period: m.game?.period ?? null,
-    elapsed: m.game?.elapsed ?? null,
-    startTime: m.game?.startTime ?? null,
-    teams: m.teams.map((t) => ({ name: t.name, abbreviation: t.abbr, alias: t.alias, ordering: t.ordering })),
-    tags: m.topics.map((slug) => ({ slug })),
-    markets: [
-      {
-        id: m.id,
-        conditionId: m.conditionId,
-        question: m.question,
-        slug: m.slug,
-        groupItemTitle: m.group,
-        sportsMarketType: m.kind === 'moneyline' ? 'moneyline' : null,
-        outcomes: JSON.stringify(m.outcomes.map((o) => o.label)),
-        outcomePrices: JSON.stringify(m.outcomes.map((o) => String(o.price))),
-        clobTokenIds: JSON.stringify(m.outcomes.map((o) => o.tokenId)),
-        oneHourPriceChange: m.change1h,
-        oneDayPriceChange: m.change1d,
-        volume24hr: m.volume24h,
-      },
-    ],
   }
 }

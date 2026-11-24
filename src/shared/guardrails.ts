@@ -64,7 +64,8 @@ export function checkConfirm(opts: {
   if (opts.confirmation !== 'tap') return { ok: false, code: 'NO_CONFIRM', message: 'Tap to confirm' }
   if (opts.now > opts.expiresAt) return { ok: false, code: 'QUOTE_EXPIRED', message: 'Quote expired' }
   const movePts = Math.abs(opts.currentPrice - opts.quotedPrice) * 100
-  if (movePts > opts.settings.maxPriceMovePts) return { ok: false, code: 'PRICE_MOVED', message: 'Price moved' }
+  // "More than 5 points": exactly 5.0 passes, whatever the float says.
+  if (movePts > opts.settings.maxPriceMovePts + 1e-6) return { ok: false, code: 'PRICE_MOVED', message: 'Price moved' }
   return { ok: true }
 }
 
@@ -84,6 +85,7 @@ export function nearestStakeIndex(stake: number): number {
 /** Shares bought and payout if the outcome resolves YES, at a paper fill price. */
 export function paperFill(stake: number, price: number): { shares: number; payout: number } {
   const p = Math.min(0.999, Math.max(0.001, price))
-  const shares = Math.floor((stake / p) * 100) / 100
-  return { shares, payout: Math.floor(shares * 100) / 100 }
+  // The epsilon keeps exact results exact ($7 at 28¢ is 25 shares, not 24.99).
+  const shares = Math.floor((stake / p) * 100 + 1e-7) / 100
+  return { shares, payout: shares }
 }

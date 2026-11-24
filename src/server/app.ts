@@ -94,8 +94,7 @@ export function createApp(deps: AppDeps): Server {
 
   route('POST', '/v1/session', async (c) => {
     limit(`session|${ipOf(c.req)}`, cfg.rateSessionsPerMin)
-    const b = ((await c.body()) ?? {}) as { evenUid?: string | number | null }
-    return service.createSession(b.evenUid != null ? String(b.evenUid) : null)
+    return service.createSession()
   }, false)
 
   route('GET', '/v1/launch', (c) => service.launch(need(c.userId)))
@@ -105,6 +104,7 @@ export function createApp(deps: AppDeps): Server {
   route('GET', '/v1/markets/:id/curve', async (c) => {
     need(c.userId)
     const focus = Number(c.url.searchParams.get('focus') ?? 0)
+    if (!Number.isInteger(focus) || focus < 0) throw new HttpErr(400, 'focus must be an outcome index')
     return { points: await service.store.curve(c.params.id!, focus) }
   })
 
@@ -124,7 +124,7 @@ export function createApp(deps: AppDeps): Server {
 
   route('POST', '/v1/ask', async (c) => {
     const b = (await c.body()) as { query?: string; marketId?: string }
-    if (!b?.query) throw new HttpErr(400, 'query required')
+    if (typeof b?.query !== 'string' || !b.query.trim()) throw new HttpErr(400, 'query required')
     const card = await service.ask(need(c.userId), b.query, b.marketId)
     if (!card) throw new HttpErr(404, 'no market found')
     return { card }
@@ -133,7 +133,7 @@ export function createApp(deps: AppDeps): Server {
   // Typed command path (phone companion, tests). Same pipeline as voice minus audio.
   route('POST', '/v1/intent', async (c) => {
     const b = (await c.body()) as { text?: string; marketId?: string; focus?: number }
-    if (!b?.text) throw new HttpErr(400, 'text required')
+    if (typeof b?.text !== 'string' || !b.text.trim()) throw new HttpErr(400, 'text required')
     const r = await service.voice(need(c.userId), b.text, { marketId: b.marketId ?? null, focus: b.focus ?? null })
     log(`intent via=${r.via} type=${r.intent.type} action=${r.result.action}`)
     return r
@@ -207,40 +207,64 @@ export function createApp(deps: AppDeps): Server {
     const secret = cfg.telegramWebhookSecret
     route('POST', '/v1/telegram/webhook/:secret', async (c) => {
       if (c.params.secret !== secret) throw new HttpErr(404, 'not found')
-      await tg().handleUpdate((await c.body()) as TgUpdate)
+      // Always 200: an error here would make Telegram re-deliver the same update over and over.
+      const update = (await c.body().catch(() => null)) as TgUpdate | null
+      if (update && typeof update === 'object') await tg().handleUpdate(update).catch((e) => log(`telegram update failed: ${(e as Error).message}`))
       return { ok: true }
     }, false)
   }
   route('GET', '/v1/settings', (c) => ({ settings: service.getSettings(need(c.userId)) }))
-  route('PUT', '/v1/settings', async (c) => service.updateSettings(need(c.userId), ((await c.body()) ?? {}) as never))
+  route('PUT', '/v1/settings', async (c) => {
+    const b = ((await c.body()) ?? {}) as Record<string, unknown>
+    if (typeof b !== 'object' || Array.isArray(b)) throw new HttpErr(400, 'settings object required')
+    for (const k of ['walletAddress', 'polymarketHandle']) if (b[k] != null && typeof b[k] !== 'string') throw new HttpErr(400, `${k} must be a string`)
+    return service.updateSettings(need(c.userId), b as never)
+  })
 
   if (cfg.demo === 'replay') {
+    const local = (c: Ctx) => {
+      const ip = c.req.socket.remoteAddress ?? ''
+      if (!/^(::1|::ffff:127\.|127\.)/.test(ip)) throw new HttpErr(403, 'demo controls are local only')
+    }
     route('POST', '/v1/demo/voice-test', async (c) => {
+      local(c)
       const b = (await c.body()) as { utterance?: string }
       if (!b?.utterance) throw new HttpErr(400, 'utterance required')
       deps.mockStt.arm(String(b.utterance).slice(0, 200))
       return { ok: true }
     }, false)
-    route('POST', '/v1/demo/reset', () => {
+    route('POST', '/v1/demo/reset', (c) => {
+      local(c)
       deps.demo?.reset()
       return { ok: true }
     }, false)
-    route('POST', '/v1/demo/retake', () => {
+    route('POST', '/v1/demo/retake', (c) => {
+      local(c)
       deps.demo?.retake?.()
       return { ok: true }
     }, false)
     route('GET', '/v1/demo/state', () => deps.demo?.state() ?? {}, false)
     // Demo/E2E only: a pairing code for the simulator's glasses session (stands in for the phone's "Connect Telegram").
-    route('POST', '/v1/demo/telegram-pair', () => {
+    route('POST', '/v1/demo/telegram-pair', (c) => {
+      local(c)
       const uid = service.latestUserId()
       if (!uid) throw new HttpErr(404, 'no session yet')
       return tg().createPairing(uid)
     }, false)
   }
 
+  // Path with secrets masked: the only form of a request path that is ever logged.
+  const safePath = (p: string) => p.replace(/(\/webhook\/)[^/]+/, '$1***')
   const server = createServer(async (req, res) => {
     const started = Date.now()
-    const url = new URL(req.url ?? '/', 'http://local')
+    let url: URL
+    try {
+      url = new URL(req.url ?? '/', 'http://local')
+    } catch {
+      // e.g. "GET //": not a path we serve. Answer it; never let it reach the process as an unhandled rejection.
+      res.writeHead(400, { 'content-type': 'application/json' }).end(JSON.stringify({ error: 'bad request' }))
+      return
+    }
     const origin = req.headers.origin
     const allow = cfg.corsOrigins.includes('*') ? '*' : origin && cfg.corsOrigins.includes(origin) ? origin : ''
     if (allow) {
@@ -317,13 +341,14 @@ export function createApp(deps: AppDeps): Server {
       res.writeHead(200, { 'content-type': 'application/json' })
       res.end(JSON.stringify(out))
     } catch (err) {
-      status = err instanceof HttpErr || err instanceof SttError ? err.status : 500
-      if (status === 500) log(`error ${req.method} ${url.pathname}: ${(err as Error).message}`)
-      res.writeHead(status, { 'content-type': 'application/json' })
-      res.end(JSON.stringify({ error: status === 500 ? 'internal error' : (err as Error).message }))
+      // A malformed %-escape in the path is the caller's mistake, not ours.
+      status = err instanceof HttpErr || err instanceof SttError ? err.status : err instanceof URIError ? 400 : 500
+      if (status === 500) log(`error ${req.method} ${safePath(url.pathname)}: ${(err as Error).message}`)
+      if (!res.headersSent) res.writeHead(status, { 'content-type': 'application/json' })
+      res.end(JSON.stringify({ error: status === 500 ? 'internal error' : err instanceof URIError ? 'bad request' : (err as Error).message }))
     } finally {
       // Paths only: no query strings (tokens) and no bodies (voice) are ever logged; webhook secrets are masked.
-      if (url.pathname !== '/v1/health') log(`${req.method} ${url.pathname.replace(/(\/webhook\/)[^/]+/, '$1***')} ${status} ${Date.now() - started}ms`)
+      if (url.pathname !== '/v1/health') log(`${req.method} ${safePath(url.pathname)} ${status} ${Date.now() - started}ms`)
     }
   })
   return server

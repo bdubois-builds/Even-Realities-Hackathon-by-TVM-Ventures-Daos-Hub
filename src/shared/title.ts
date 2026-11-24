@@ -17,15 +17,14 @@ const FILLER = new Set(['the', 'a', 'an', 'of', 'by', 'in', 'on', 'to', 'at', 'f
 
 const MONTHS = 'January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec'
 
+/** " by December 31, 2026" · " in November" · " after the December 2026 meeting" */
+const DATE_PHRASE = new RegExp(`\\s+(by|before|on|in|after)\\s+(the end of\\s+|the\\s+)?(${MONTHS})(\\s+\\d{1,2}(?:st|nd|rd|th)?)?(,?\\s+\\d{4})?(\\s+meeting)?`, 'gi')
+const YEAR_PHRASE = /\s+(by|before|in)\s+(end of\s+)?(20\d\d|Q[1-4]( 20\d\d)?|this year|year end|EOY)\b/gi
+
 const REWRITES: Array<[RegExp, string]> = [
   [/\?+$/, ''],
   [/\s+vs\.\s+/gi, ' vs '],
-  [new RegExp(`\\s+(by|before|on|in|after)\\s+(the end of\\s+)?(${MONTHS})(\\s+\\d{1,2}(st|nd|rd|th)?)?(,?\\s+\\d{4})?`, 'gi'), ''],
-  [/\s+(by|before|in)\s+(end of\s+)?(20\d\d|Q[1-4]( 20\d\d)?|this year|year end|EOY)\b/gi, ''],
   [/\s+on\s+20\d\d-\d\d-\d\d\b/gi, ''],
-  [/\$(\d{1,3}),(\d{3}),(\d{3}),(\d{3})\b/g, '$$$1B'],
-  [/\$(\d{1,3}),(\d{3}),(\d{3})\b/g, '$$$1M'],
-  [/\$(\d{1,3}),(\d{3})\b/g, '$$$1k'],
   [/\bUnited States\b/g, 'US'],
   [/\bJanuary\b/g, 'Jan'],
   [/\bFebruary\b/g, 'Feb'],
@@ -36,17 +35,18 @@ const REWRITES: Array<[RegExp, string]> = [
   [/\bAugust\b/g, 'Aug'],
   [/\bMarch\b/g, 'Mar'],
   [/\bApril\b/g, 'Apr'],
-  [/\b(\d{1,3}),(\d{3})\b/g, '$1k'],
   [/\bUnited Kingdom\b/g, 'UK'],
   [/\bPresidential Election\b/gi, 'election'],
   [/\bFederal Reserve\b/gi, 'Fed'],
   [/\binterest rates?\b/gi, 'rates'],
   [/\bbasis points?\b/gi, 'bps'],
+  [/\bPrime Minister\b/g, 'PM'],
   [/\s{2,}/g, ' '],
 ]
 
 const SHORTER: Array<[RegExp, string]> = [
   [/^Will\s+/i, ''],
+  [/\bbe the next\b/gi, 'next'],
   [/\bBitcoin\b/g, 'BTC'],
   [/\bEthereum\b/g, 'ETH'],
   [/\bSolana\b/g, 'SOL'],
@@ -56,8 +56,28 @@ const SHORTER: Array<[RegExp, string]> = [
   [/\bwin\b/gi, 'wins'],
 ]
 
-export function cleanTitle(raw: string): string {
-  let s = raw.trim()
+/**
+ * Normalise a market question. Dates are dropped by default (shortest title); with
+ * `keepDates` they are kept in compact form (" by Dec 31", " in Nov"), which is what tells
+ * "BTC ≤ $50k in Nov" from "BTC ≤ $50k by Dec 31".
+ */
+/** 60,000 → 60k · 2,300 → 2.3k · 1,650 → 1.65k · 1,500,000 → 1.5M. Never rounds a threshold away. */
+export function compactNumber(digits: string): string {
+  const n = Number(digits.replace(/,/g, ''))
+  if (!Number.isFinite(n) || n < 1000) return digits
+  const [div, unit] = n >= 1e9 ? [1e9, 'B'] : n >= 1e6 ? [1e6, 'M'] : [1e3, 'k']
+  const v = n / div
+  // Up to three decimals, so $1,234 stays exact; anything finer keeps its full digits.
+  const short = String(Math.round(v * 1000) / 1000)
+  return Math.round(v * 1000) / 1000 === v ? `${short}${unit}` : digits
+}
+
+export function cleanTitle(raw: string, keepDates = false): string {
+  let s = raw.trim().replace(/\?+$/, '')
+  s = s.replace(/\b\d{1,3}(?:,\d{3})+\b/g, (d) => compactNumber(d))
+  s = keepDates
+    ? s.replace(DATE_PHRASE, (_m, prep: string, _the: string | undefined, month: string, day: string | undefined) => ` ${prep.toLowerCase()} ${month.slice(0, 3)}${day ? ` ${parseInt(day, 10)}` : ''}`)
+    : s.replace(DATE_PHRASE, '').replace(YEAR_PHRASE, '')
   for (const [re, rep] of REWRITES) s = s.replace(re, rep)
   return s.trim()
 }
@@ -100,8 +120,26 @@ export function fitFirst(candidates: readonly string[], maxPx: number, preferPx 
       if (t && fits(t, limit)) return t
     }
   }
+  // Nothing fits as written: drop low-information words (years, articles, "Will") before ever cutting the tail.
+  for (const c of candidates) {
+    const q = squeeze(c, maxPx)
+    if (q) return q
+  }
   const last = candidates.filter((c) => c.trim()).at(-1) ?? ''
   return wordFit(last, maxPx)
+}
+
+const NOISE: RegExp[] = [/^Will\s+/i, /\b20\d\d(-\d\d)?\b\s*/g, /\b(the|a|an)\s+/gi, /\b(Championship|presidential|official|officially|national)\b\s*/gi, /\s+\((BO\d|[-+]\d+(\.\d+)?)\)/gi]
+
+/** The whole sentence minus filler, or null when even that is too wide. Never cuts a title short. */
+export function squeeze(text: string, maxPx: number): string | null {
+  let s = text.replace(/\?+$/, '').trim()
+  if (!s) return null
+  for (const re of NOISE) {
+    s = s.replace(re, '').replace(/\s{2,}/g, ' ').trim()
+    if (s && fits(s, maxPx)) return s
+  }
+  return null
 }
 
 type TitleInput = Pick<Market, 'eventTitle' | 'question' | 'teams' | 'kind'> & { group?: string | null }
@@ -111,6 +149,11 @@ export function titleCandidates(m: TitleInput): string[] {
   const push = (s: string | undefined | null) => {
     if (!s) return
     const c = cleanTitle(s)
+    if (c && !out.includes(c)) out.push(c)
+  }
+  /** Already normalised (keeps its compact date). */
+  const pushRaw = (s: string) => {
+    const c = s.replace(/\s{2,}/g, ' ').trim()
     if (c && !out.includes(c)) out.push(c)
   }
   if (m.kind === 'moneyline' && m.teams.length === 2) {
@@ -137,14 +180,19 @@ export function titleCandidates(m: TitleInput): string[] {
     const g = m.group.replace(/^[↑↓]\s*/, '')
     const templ = m.eventTitle.includes('__') ? m.eventTitle.replace(/_{2,}/, g) : null
     if (templ) {
+      pushRaw(shorter(cleanTitle(templ, true)))
       push(shorter(cleanTitle(templ)))
       push(templ)
     }
+    pushRaw(shorter(cleanTitle(m.question, true)))
     push(shorter(cleanTitle(m.question)))
+    pushRaw(`${shorter(cleanTitle(m.eventTitle, true))}: ${g}`)
     push(`${shorter(cleanTitle(m.eventTitle))}: ${g}`)
     push(m.question)
     return out
   }
+  // With its date first ("BTC ≤ $50k by Dec 31"), then without.
+  pushRaw(shorter(cleanTitle(m.question, true)))
   push(shorter(cleanTitle(m.question)))
   push(m.question)
   if (m.eventTitle && m.eventTitle !== m.question) {

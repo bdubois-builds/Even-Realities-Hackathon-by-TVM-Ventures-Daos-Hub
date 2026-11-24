@@ -203,7 +203,7 @@ describe('glasses pages for positions', () => {
     expect(cardFact(c)).toBe("66' · 1–1 · You ▼$6.15")
     c.position = null
     expect(cardFact(c)).toBe("66' · 1–1")
-    expect(cardPage({ card: c, index: 0, total: 1, curve: [0.13, 0.27], pulse: 0, highlight: null, delta: null, root: true }).texts.find((t) => t.name === 'foot')!.content).toContain('● Bet')
+    expect(cardPage({ card: c, index: 0, total: 1, curve: [0.13, 0.27], pulse: 0, highlight: null, delta: null, root: true }).texts.find((t) => t.name === 'foot')!.content).toContain('● Paper bet')
   })
 
   it('a goal takes over the curve image, not the layout', () => {

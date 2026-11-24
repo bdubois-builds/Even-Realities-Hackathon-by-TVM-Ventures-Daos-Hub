@@ -76,7 +76,14 @@ export class PolymarketLive {
         return
       }
       const now = Date.now()
-      for (const e of Array.isArray(msg) ? msg : [msg]) this.onMarketEvent(e as Record<string, unknown>, now)
+      for (const e of Array.isArray(msg) ? msg : [msg]) {
+        // One odd frame from upstream (null, a book without sides…) must never take the process down.
+        try {
+          if (e && typeof e === 'object') this.onMarketEvent(e as Record<string, unknown>, now)
+        } catch {
+          /* skip the frame */
+        }
+      }
     })
     ws.on('close', () => this.retry(() => this.connectMarket()))
     ws.on('error', () => ws.close())
@@ -91,10 +98,12 @@ export class PolymarketLive {
     }
     if (e.event_type === 'best_bid_ask') push(e.asset_id, e.best_bid, e.best_ask)
     else if (e.event_type === 'price_change' && Array.isArray(e.price_changes))
-      for (const pc of e.price_changes as Array<Record<string, unknown>>) push(pc.asset_id, pc.best_bid, pc.best_ask)
-    else if (e.event_type === 'book' || (Array.isArray(e.bids) && Array.isArray(e.asks))) {
-      const bids = (e.bids as Array<{ price: string }>).map((x) => Number(x.price))
-      const asks = (e.asks as Array<{ price: string }>).map((x) => Number(x.price))
+      for (const pc of e.price_changes as Array<Record<string, unknown> | null>) {
+        if (pc && typeof pc === 'object') push(pc.asset_id, pc.best_bid, pc.best_ask)
+      }
+    else if (Array.isArray(e.bids) && Array.isArray(e.asks)) {
+      const bids = (e.bids as Array<{ price: string } | null>).map((x) => Number(x?.price)).filter(Number.isFinite)
+      const asks = (e.asks as Array<{ price: string } | null>).map((x) => Number(x?.price)).filter(Number.isFinite)
       if (bids.length && asks.length) push(e.asset_id, Math.max(...bids), Math.min(...asks))
     }
   }
@@ -115,7 +124,7 @@ export class PolymarketLive {
       } catch {
         return
       }
-      if (m.gameId == null) return
+      if (!m || typeof m !== 'object' || m.gameId == null || !Number.isFinite(Number(m.gameId))) return
       this.hub.ingest(
         {
           kind: 'game',

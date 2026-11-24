@@ -229,8 +229,8 @@ export class Controller {
         return
       case 'confirm':
         if (g.kind === 'tap') return this.confirmBet()
-        if (g.kind === 'down') return this.changeStake(1)
-        if (g.kind === 'up') return this.changeStake(-1)
+        if (g.kind === 'up') return this.changeStake()
+        if (g.kind === 'down') return this.changeSide()
         if (g.kind === 'double') return this.back()
         return
       case 'receipt':
@@ -362,19 +362,32 @@ export class Controller {
     return { name: 'blocked', block, until: block.retryInSec ? this.now() + block.retryInSec * 1000 : null, total }
   }
 
-  private async changeStake(dir: number): Promise<void> {
+  /** ▲ on the confirm screen: next amount ($5 → $10 → $25 → $50 → $5). */
+  private changeStake(): Promise<void> {
+    const s = this.top
+    if (s.name !== 'confirm') return Promise.resolve()
+    const stake = STAKE_STEPS[(nearestStakeIndex(s.quote.stake) + 1) % STAKE_STEPS.length]!
+    return this.requoteConfirm(s.quote.outcomeIndex, stake)
+  }
+
+  /** ▼ on the confirm screen: next side of the same market (PSG → Draw → Arsenal, or Yes ↔ No). */
+  private changeSide(): Promise<void> {
+    const s = this.top
+    if (s.name !== 'confirm') return Promise.resolve()
+    return this.requoteConfirm((s.quote.outcomeIndex + 1) % s.card.market.outcomes.length, s.quote.stake)
+  }
+
+  private async requoteConfirm(outcomeIndex: number, stake: number): Promise<void> {
     const s = this.top
     if (s.name !== 'confirm' || s.busy) return
-    const i = Math.max(0, Math.min(STAKE_STEPS.length - 1, nearestStakeIndex(s.quote.stake) + dir))
-    const stake = STAKE_STEPS[i]!
-    if (stake === s.quote.stake) return
     s.busy = true
-    const r = await this.api.quote(s.quote.marketId, s.quote.outcomeIndex, stake, s.source).catch(() => null)
+    const r = await this.api.quote(s.quote.marketId, outcomeIndex, stake, s.source).catch(() => null)
     s.busy = false
+    if (this.top !== s) return
     if (r && 'quote' in r) {
       s.quote = r.quote
       s.note = null
-    } else if (r) s.note = r.block.message
+    } else s.note = r ? r.block.message : 'Offline · try again'
     await this.render()
   }
 

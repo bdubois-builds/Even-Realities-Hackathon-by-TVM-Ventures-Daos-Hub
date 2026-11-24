@@ -109,7 +109,8 @@ export function positionPnl(c: Card): number | null {
 
 /** "▲$10.77" / "▼$3.20": the firmware font has the triangles, and they read faster than a sign. */
 export function signedMoney(v: number): string {
-  return `${v >= 0 ? G.up : G.down}${money(Math.abs(v), { cents: true })}`
+  if (Math.abs(v) < 0.005) return money(0, { cents: true })
+  return `${v > 0 ? G.up : G.down}${money(Math.abs(v), { cents: true })}`
 }
 
 /** With an open paper bet, the one fact becomes "score · how you're doing". */
@@ -126,8 +127,16 @@ export function cardPage(v: CardView): Page {
   const m = c.market
   const p = m.outcomes[c.focus]?.price ?? 0
   const chipText = c.kind === 'live' && m.live ? '● LIVE' : m.ended ? 'FINAL' : c.kind === 'answer' ? 'ASK' : 'TREND'
-  // Holding a paper bet here? Then the tap closes it (after one confirm), instead of opening another.
-  const hints = `${G.tap} ${c.position ? 'Cash out' : 'Bet'}   ${G.down} Next   ${G.up} ${v.root && v.index === 0 ? 'Menu' : 'Back'}`
+  // The footer only names gestures that do something here. Holding a paper bet? Then the tap
+  // closes it (after one confirm) instead of opening another. A finished market takes no bet.
+  const open = !m.ended && !m.closed
+  const hints = [
+    open ? `${G.tap} ${c.position ? 'Cash out' : 'Paper bet'}` : '',
+    v.total > 1 ? `${G.down} Next` : '',
+    `${G.up} ${v.index === 0 ? 'Menu' : 'Prev'}`,
+  ]
+    .filter(Boolean)
+    .join('   ')
   const split = m.kind === 'moneyline' ? m.outcomes.map((o) => o.price) : undefined
   const heroKey = `${m.icon}|${Math.round(p * 100)}|${c.heroLabel}|${v.delta != null ? Math.round(v.delta * 100) : ''}|${split?.map((x) => Math.round(x * 50)).join(',') ?? ''}`
   const curveKey = `${v.curve.length}|${v.curve.slice(-3).join(',')}|${v.pulse}`
@@ -163,7 +172,12 @@ export function stakeSelector(stake: number): string {
 
 export function confirmTitle(q: PaperQuote, card: Card): string {
   const m = card.market
-  if (m.kind === 'moneyline') return fitFirst([`${q.outcomeLabel} to win`, q.outcomeLabel], TITLE_MAX_PX)
+  if (m.kind === 'moneyline') {
+    if (q.outcomeLabel === 'Draw') return fitFirst([`Draw after 90'`, 'Draw'], TITLE_MAX_PX)
+    // Soccer 1X2 settles on regular time: say so, a win on penalties does not count.
+    const soccer = m.topics.includes('soccer') && m.outcomes.length === 3
+    return fitFirst([soccer ? `${q.outcomeLabel} to win in 90'` : `${q.outcomeLabel} to win`, `${q.outcomeLabel} to win`, q.outcomeLabel], TITLE_MAX_PX)
+  }
   return fitFirst([`${q.outcomeLabel} · ${card.title}`, card.title], TITLE_MAX_PX)
 }
 
@@ -175,7 +189,8 @@ export function confirmPage(q: PaperQuote, card: Card, note: string | null): Pag
       title(confirmTitle(q, card)),
       chip('PAPER', true),
       fact(note ?? stakeSelector(q.stake), note ? 4 : 3),
-      foot(`${G.tap} Confirm   ${G.up}${G.down} Amount   ${G.double} Cancel`),
+      // ▲ changes how much, ▼ changes who: every choice is one swipe away, no voice needed.
+      foot(`${G.tap} Confirm   ${G.up} Amount   ${G.down} Side   ${G.double} Cancel`),
     ],
     images: [
       img(ID.hero, 'hero', HERO_BOX, stakeScene(q.stake, q.outcomeLabel), `stake|${q.stake}|${q.outcomeLabel}`, 2),
