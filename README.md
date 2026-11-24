@@ -76,10 +76,11 @@ The footer on each screen names only the gestures that do something there.
 | | | |
 |---|---|---|
 | ![launch](docs/screenshots/01-launch-live-card.png) Launch: wallet position, live | ![live](docs/screenshots/10-live-highlight.png) Live highlight from the replay | ![confirm](docs/screenshots/12-tap-bet-confirm.png) Tap → PAPER confirm |
-| ![receipt](docs/screenshots/14-receipt.png) Paper bet placed | ![cooldown](docs/screenshots/15-guardrail-cooldown.png) Guardrail: cool-down | ![listening](docs/screenshots/16-voice-listening.png) Hold to talk |
-| ![voice confirm](docs/screenshots/17-voice-confirm-prefilled.png) Voice bet, prefilled | ![menu](docs/screenshots/03-menu.png) Menu (swipe ▲) | ![signal](docs/screenshots/22-nolive-signal-card.png) Nothing live → top signal |
+| ![side](docs/screenshots/14-confirm-side-raptors.png) ▼ on the confirm: the other side | ![receipt](docs/screenshots/15-receipt.png) Paper bet placed | ![cooldown](docs/screenshots/16-guardrail-cooldown.png) Guardrail: cool-down |
+| ![position](docs/screenshots/18-card-with-position.png) Holding a bet: *You ▲…*, tap = Cash out | ![cash out](docs/screenshots/19-cash-out-screen.png) Cash-out screen | ![listening](docs/screenshots/20-voice-listening.png) Hold to talk |
+| ![voice confirm](docs/screenshots/21-voice-confirm-prefilled.png) Voice bet, prefilled | ![menu](docs/screenshots/03-menu.png) Menu (swipe ▲) | ![signal](docs/screenshots/29-nolive-signal-card.png) Nothing live → top signal |
 
-Every screen from the E2E run is in [`docs/screenshots/`](docs/screenshots), and the phone companion is in [`docs/screenshots/phone-companion.png`](docs/screenshots/phone-companion.png).
+The screens from the E2E runs are in [`docs/screenshots/`](docs/screenshots) (main flows) and [`docs/screenshots/final/`](docs/screenshots/final) (the Champions League story), and the phone companion is in [`docs/screenshots/phone-companion.png`](docs/screenshots/phone-companion.png).
 
 ### Why it looks like this
 
@@ -166,7 +167,7 @@ On real G2 glasses, scan the QR from the Even Realities app (developer mode):
 npx evenhub qr --url http://<your-lan-ip>:5173
 ```
 
-In a plain browser (`http://localhost:5173`) the glasses are emulated on the phone mirror: **↑/↓** swipe, **Enter** tap, **Esc** double tap, hold **Space** to talk.
+In a plain browser (`http://localhost:5173`) the glasses are emulated on the phone mirror: **↑/↓** swipe (or move the selection on Menu and Topics), **Enter** tap, **Esc** double tap, hold **Space** to talk. Hiding the tab counts as the app leaving the glasses (draws pause, alerts move to Telegram); showing it again is the one refresh.
 
 ### Configuration (`.env`, see `.env.example`)
 
@@ -248,15 +249,17 @@ npm run check
 npm run e2e
 ```
 
-`npm run check` runs lint, typecheck, 103 unit/integration tests and the 20 rule checks. `npm run e2e` runs 15 flows in `evenhub-simulator` and saves screenshots to `docs/screenshots/`.
+`npm run check` runs lint, typecheck, 145 unit/integration tests and the 22 rule checks. `npm run e2e` runs 17 flows in `evenhub-simulator` and saves screenshots to `docs/screenshots/`.
 
 | Suite | Result | Covers |
 |---|---|---|
 | ESLint + `tsc --noEmit` (strict) | ✅ clean | whole repo |
-| Vitest | ✅ 103/103 | rules brain, ranking tiers and determinism, guardrails, titles that fit the firmware font, every page within G2 limits (≤12 containers, one capture container, no scrollbars, text widths), PNG encoding, live-hub throttle, meaningful change and determinism over the real replay, Display foreground gating and latest-wins, gesture mapping (protobuf zero values), voice WAV, VAD and 10 s cap, full HTTP API incl. no transcript in logs, Telegram pairing/alerts/cooldown/mute/share/commands against a fake Bot API, soccer 1X2 cards |
-| `npm run check:rules` | ✅ 20/20 | no order endpoints or signing; Telegram token and Bot API server-side only, no message contents stored, no token in errors; client talks only to the backend; no keys in `dist/`; no Google sign-in; no audio on disk or transcript logs; foreground pause/refresh; explicit-tap confirm; PAPER on bet screens; no financial-advice wording; ≤1/s live updates; valid `app.json`; contextual menu |
-| `npm run e2e:final` | ✅ 3/3 | UCL final: Arsenal goal → friend alerted on Telegram → voice bet on PSG → shared to the watch party → equalizer → shootout → PSG win |
-| `npm run e2e` (evenhub-simulator 0.9.5 automation API) | ✅ 15/15 | launch, navigation (cards, menu, firmware menu, live, signals, topics, portfolio), live replay update + highlight, tap-to-bet with amount change, cool-down block, **voice-to-bet**, voice ask, voice portfolio, exit dialog, **no-live launch** |
+| Vitest | ✅ 145/145 | rules brain, ranking tiers and determinism, guardrails, titles that fit the firmware font and say what the market says, every page within G2 limits (≤12 containers, one capture container, no scrollbars, text widths), PNG encoding, live-hub throttle, meaningful change and determinism over the real replay, Display foreground gating and latest-wins, gesture mapping (protobuf zero values), voice WAV, VAD and 10 s cap, full HTTP API incl. no transcript in logs, cash-out and settlement (won / lost / void), Telegram pairing/alerts/mute/share/watch-party buttons/leaderboard against a fake Bot API, soccer 1X2 cards |
+| …of which the **controller under timing** | ✅ 15 | the real controller and display driven with simulated BLE and network latency: a tap cannot confirm a screen that is not drawn yet, quotes are single-flight, the mic always ends off (quick release, background, firmware menu), FOREGROUND_EXIT stops everything, ENTER redraws once, a bet settled while away is that redraw, live prices redraw ≤ 1/s |
+| …of which **review regressions** | ✅ 17 | every defect found in the pre-submission review, pinned (malformed request, claimed account id, bad input, share/bet/side parsing, team-name ties, threshold rounding, month names, settlement from resolution) |
+| `npm run check:rules` | ✅ 22/22 | no order endpoints or signing; Telegram token and Bot API server-side only, no message contents stored, no token in errors; client talks only to the backend; no keys in `dist/`; no Google sign-in; no audio on disk or transcript logs; foreground pause/refresh; explicit-tap confirm for bets **and cash-outs**, on a drawn screen; PAPER on every bet screen; no financial-advice wording; ≤1/s live updates; valid `app.json`; contextual menu |
+| `npm run e2e:final` | ✅ 3/3 | UCL final: Arsenal goal → friend alerted on Telegram → voice bet on PSG → shared to the watch party → friend backs Arsenal from Telegram → line on the glasses · paper bet at 13¢ → equalizer → **cash out +$11.20** → shared · shootout → final whistle → **paper bet won** |
+| `npm run e2e` (evenhub-simulator 0.9.5 automation API) | ✅ 17/17 | launch, navigation (cards, menu, firmware menu, live, signals, topics, portfolio), live replay update + highlight, tap-to-bet with amount and side, cool-down then one-tap retry, position on the card and cash-out screen, **voice-to-bet**, voice ask, voice cash-out and back, unknown market, voice portfolio, exit dialog, **no-live launch** |
 
 The E2E harness (`e2e/sim.ts`) starts the backend in replay mode, Vite, Xvfb (if needed) and the simulator with `--automation-port`. It drives input via `/api/input` and asserts on structured `[oddsup]` console lines.
 

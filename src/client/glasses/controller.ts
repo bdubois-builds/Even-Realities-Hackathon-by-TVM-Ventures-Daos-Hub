@@ -946,6 +946,8 @@ export class Controller {
       })
     }
     this.syncStream()
+    // The phone companion follows the same refresh (its "On your glasses" card would otherwise keep pre-background numbers).
+    this.events.onScreen?.(this.top, this.stack)
     await this.display.resume(this.pageFor(this.top))
   }
 

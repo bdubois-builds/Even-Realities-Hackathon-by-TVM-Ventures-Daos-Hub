@@ -1,6 +1,6 @@
 # Telegram messages sent during the E2E run
 
-Bot API calls captured by the fake Telegram server (`e2e/fake-telegram.ts`).
+Bot API calls captured by the fake Telegram server (`e2e/fake-telegram.ts`), in order, across the three segments.
 
 ### → @psgfan (private)
 
@@ -13,7 +13,7 @@ Bot API calls captured by the fake Telegram server (`e2e/fake-telegram.ts`).
 
 ### → PSG watch party (group)
 
-> 🟢 Watch party set. Paper bets @psgfan share from the glasses will post here.
+> 🟢 Watch party set. Paper bets @psgfan share from the glasses will post here. Anyone can back a side with the buttons under a card; /leaderboard ranks the party.
 
 ### → @gooner (private, no glasses)
 
@@ -41,3 +41,38 @@ Bot API calls captured by the fake Telegram server (`e2e/fake-telegram.ts`).
 ### → PSG watch party (group) · photo 03-photo.png
 
 > ⚽ PSG vs Arsenal — PSG 25% · 8' · 0–1
+
+### → toast on the tapped button
+
+> PAPER bet placed: $10 on Arsenal at 56¢
+
+### → PSG watch party (group)
+
+> 🎯 @gooner: PAPER $10 on Arsenal at 56¢ · against @psgfan
+
+### → PSG watch party (group)
+
+> 🏆 Watch party · paper P/L
+> 🥇 @gooner  +$7.37 · 2 open
+> 🥈 @psgfan  -$3.67 · 1 open
+> (Paper trading — not real money)
+
+### → @psgfan (private)
+
+> ✅ Glasses linked to OddsUp.
+> 
+> • When your glasses app is off, goals, big swings and results on your markets land here.
+> • Swipe ▼ on a paper bet receipt (or say "share it") to post it to your watch party. Set one with /watchparty in a group.
+> 
+> Paper trading only.
+
+### → PSG watch party (group)
+
+> 🟢 Watch party set. Paper bets @psgfan share from the glasses will post here. Anyone can back a side with the buttons under a card; /leaderboard ranks the party.
+
+### → PSG watch party (group) · photo 04-photo.png
+
+> 🟢 @psgfan cashed out a PAPER bet from their Even G2 glasses:
+> $10 on PSG at 13¢ → $21.20 (+$11.20)
+> PSG vs Arsenal · 67' · 1–1
+> (Paper trading — not real money)

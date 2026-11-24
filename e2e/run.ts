@@ -199,7 +199,7 @@ async function liveScenario(): Promise<void> {
       await sim.waitFor(/screen=blocked/)
       await sleep(700)
       await shot(sim, 'guardrail-cooldown')
-      await sleep(5500) // the (4× virtual) cool-down passes
+      await sleep(20500) // the 20 s cool-down passes on the glasses' own clock (the replay's runs 4× faster)
       await shot(sim, 'cooldown-ready')
       await sim.input('click', 400) // one tap: straight back to the confirm screen for the same bet
       await sim.waitFor(/screen=confirm title="Bucks to win"/)

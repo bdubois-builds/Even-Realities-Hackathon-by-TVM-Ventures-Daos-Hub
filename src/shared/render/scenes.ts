@@ -260,6 +260,8 @@ export function burstScene(word: string, sub: string, phase: number): Gray4 {
   const rays = 14
   for (let i = 0; i < rays; i++) {
     const a = ((i + (phase ? 0.5 : 0)) / rays) * Math.PI * 2
+    // No rays pointing down: that is where the score line sits.
+    if (Math.sin(a) > 0.45) continue
     const r0 = phase ? 122 : 108
     const r1 = phase ? 150 : 132
     c.capsule(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0 * 0.5, cx + Math.cos(a) * r1, cy + Math.sin(a) * r1 * 0.5, 1.5, phase ? 6 : 9)

@@ -72,6 +72,9 @@ export async function startFakeTelegram(opts: { token?: string; username?: strin
         return reply(true)
       case 'getUpdates': {
         const offset = Number(params.offset ?? 0)
+        // As on Telegram: an update is confirmed (and gone for good) once getUpdates is called with a
+        // higher offset. A bot that restarts and polls from 0 only sees what was never confirmed.
+        for (let i = updates.length - 1; i >= 0; i--) if (Number(updates[i]!.update_id) < offset) updates.splice(i, 1)
         const pending = () => updates.filter((u) => Number(u.update_id) >= offset)
         if (!pending().length) {
           await new Promise<void>((r) => {

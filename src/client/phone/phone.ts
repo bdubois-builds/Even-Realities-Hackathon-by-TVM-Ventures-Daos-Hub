@@ -14,7 +14,7 @@ import { drawMirror } from './mirror'
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
 const VOICE_TESTS = ['bet ten on the Bucks', 'put 25 on the Raptors', "what's live", 'odds on bitcoin', 'show my portfolio']
-const VOICE_TESTS_FINAL = ['bet ten on PSG', 'share it', "what's live", 'show my portfolio']
+const VOICE_TESTS_FINAL = ['bet ten on PSG', 'share it', 'cash out', "what's live", 'show my portfolio']
 
 export class PhoneUi {
   private root: HTMLElement

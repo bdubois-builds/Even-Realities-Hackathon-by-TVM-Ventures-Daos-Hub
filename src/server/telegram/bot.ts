@@ -595,6 +595,7 @@ export class TelegramBot {
   /** Demo retake: the replay clock jumps back, so forget which moments were already sent. */
   resetAlerts(): void {
     this.lastAlert.clear()
+    this.resultSent.clear()
   }
 }
 

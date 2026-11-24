@@ -16,6 +16,8 @@ const shot = (sim: Sim, label: string) => sim.screenshot(join(OUT, `${String(++n
 const results: Array<[string, boolean, string]> = []
 
 const TG_DIR = join(process.cwd(), 'docs', 'screenshots', 'telegram')
+mkdirSync(TG_DIR, { recursive: true })
+for (const f of readdirSync(TG_DIR)) if (/^\d\d-photo\.png$/.test(f)) unlinkSync(join(TG_DIR, f))
 const FAN = 777001 // the glasses wearer's Telegram account
 const FRIEND = 777002 // a friend without glasses
 const GROUP = -100555 // the watch-party group
@@ -85,7 +87,7 @@ await segment('Kickoff → Arsenal goal → voice bet on PSG → share to Telegr
   await sim.input('long_press', 700)
   await shot(sim, 'voice-listening')
   await sim.input('long_press_release', 300)
-  await sim.waitFor(/screen=confirm title="PSG to win"/, 10000)
+  await sim.waitFor(/screen=confirm title="PSG to win in 90'"/, 10000)
   await sleep(1800)
   await shot(sim, 'voice-confirm-psg')
   for (let i = 0; i < 3; i++) {
@@ -151,7 +153,7 @@ await segment('62\': paper bet on PSG → equalizer → cash out in one tap → 
   await tg.waitFor((m) => m.chatId === String(GROUP) && /Watch party set/.test(m.text) && tg.sent.indexOf(m) >= before)
   await sleep(2500)
   await shot(sim, 'before-equalizer')
-  await tapBet(sim, /screen=confirm title="PSG to win"/)
+  await tapBet(sim, /screen=confirm title="PSG to win in 90'"/)
   await sleep(1800)
   await shot(sim, 'holding-psg') // the fact now ends with "You ▲$…", the tap reads "Cash out"
   const hl = await sim.waitFor(/highlight market=507693-ml "Goal PSG/, 90000)
@@ -200,8 +202,10 @@ await segment('Penalty shootout: paper bet on the trophy → Final → bet settl
   // The settlement reaches the glasses with the final whistle (its log line comes first).
   const settled = await sim.waitFor(/paper bet settled status=(won|lost)/, 150000)
   if (!/status=won/.test(settled)) throw new Error(`expected the PSG trophy bet to win: ${settled}`)
-  const fin = await sim.waitFor(/highlight market=33506-ml "Final/, 15000)
-  await sleep(700)
+  // Both lines arrive in the same console batch, so read the final whistle back from the full log.
+  const fin = (await sim.console(true)).map((e) => e.message).find((m) => /highlight market=33506-ml "Final/.test(m))
+  if (!fin) throw new Error('no Final highlight on the trophy market')
+  await sleep(500)
   await shot(sim, 'final-whistle') // the card says FINAL first…
   await sim.waitFor(/screen=result title="Paper bet won"/, 10000)
   await sleep(1500)

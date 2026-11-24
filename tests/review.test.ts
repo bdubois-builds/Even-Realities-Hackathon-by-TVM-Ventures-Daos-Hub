@@ -250,4 +250,13 @@ describe('backend hardening', () => {
     expect(pc.bets[0]).toMatchObject({ status: 'void', value: 10 })
     expect(pc.paper.realizedPnl).toBe(0)
   })
+
+  it('takes no new bet on a side priced as already decided', () => {
+    const uid = service.createSession().userId
+    const m = store.liveMarkets().find((x) => !x.ended && !x.closed && x.outcomes.length === 2 && x.outcomes.every((o) => o.price > 0.1 && o.price < 0.9))!
+    expect(service.quote(uid, m.id, 0, 10, 'tap')).toHaveProperty('quote')
+    store.applyPrice(m.id, 0, 0.995, clock.now()) // the other side is now 0.5¢
+    expect(service.quote(uid, m.id, 0, 10, 'tap')).toMatchObject({ block: { code: 'MARKET_CLOSED', message: 'Already decided' } })
+    expect(service.quote(uid, m.id, 1, 10, 'tap')).toMatchObject({ block: { code: 'MARKET_CLOSED', message: 'Already decided' } })
+  })
 })

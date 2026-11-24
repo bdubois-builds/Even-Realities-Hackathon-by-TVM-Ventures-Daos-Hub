@@ -366,6 +366,8 @@ export class Service {
     const pre = checkBet({ stake, now, spentToday: this.spentToday(userId, now), lastBetAt: this.lastBetAt(userId), marketOpen: this.isOpen(m), settings: s.guardrails })
     if (!pre.ok) return { block: pre }
     const price = m.outcomes[outcomeIndex]!.price
+    // Priced at ≤1¢ or ≥99¢ the outcome is decided in all but name: no new bet (a $10 stake would "buy" 2,000 shares).
+    if (price <= 0.01 || price >= 0.99) return { block: { ok: false, code: 'MARKET_CLOSED', message: 'Already decided' } }
     const { shares, payout } = paperFill(stake, price)
     const id = randomUUID()
     const expiresAt = now + s.guardrails.quoteTtlSec * 1000
