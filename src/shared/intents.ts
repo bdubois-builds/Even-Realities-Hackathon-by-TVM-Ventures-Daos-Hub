@@ -205,6 +205,14 @@ export function parseIntent(raw: string): Intent {
   if (/\b(portfolio|my bets|my positions|positions|my paper|balance|p ?n ?l|profit|how am i doing|how'?s my|ledger)\b/.test(t))
     return { type: 'portfolio' }
 
+  // "take me to Chiefs Bills", "switch to the Rangers game": going somewhere is never a bet.
+  const nav = t.match(/^(?:please\s+)?(?:take me to|go to|switch to|jump to|pull up|bring up)\s+(.+)$/)
+  if (nav) {
+    if (/^(?:the\s+)?live\b/.test(nav[1]!)) return { type: 'live' }
+    const q = cleanTarget(nav[1]!)
+    if (q) return { type: 'ask', query: q }
+  }
+
   const bet = parseBet(t)
   if (bet) return bet
 

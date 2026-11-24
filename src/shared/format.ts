@@ -16,11 +16,16 @@ export function pct(p: number): string {
   return String(Math.round(v))
 }
 
-/** Probability → price in cents, e.g. 0.735 → `74¢`. */
+/**
+ * Probability → price in cents, to a tenth: 0.4 → `40¢`, 0.125 → `12.5¢`.
+ * Polymarket mids often sit on a half cent. Rounding the label to a whole cent would show
+ * "$10 at 13¢ pays $80.00", which does not add up: the price on screen is the price filled.
+ */
 export function cents(p: number): string {
   const v = p * 100
   if (v > 0 && v < 1) return '<1¢'
-  return `${Math.round(v)}¢`
+  const tenths = Math.round(v * 10) / 10
+  return `${Number.isInteger(tenths) ? tenths : tenths.toFixed(1)}¢`
 }
 
 export function money(usd: number, opts: { cents?: boolean } = {}): string {
