@@ -1,0 +1,55 @@
+{
+  "name": "oddsup",
+  "version": "1.0.0",
+  "private": true,
+  "description": "OddsUp \u2014 glance-first Polymarket odds and paper betting for Even Realities G2 smart glasses",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.mjs",
+    "dev:client": "vite",
+    "dev:server": "tsx watch --disable-warning=ExperimentalWarning src/server/main.ts",
+    "server": "tsx --disable-warning=ExperimentalWarning src/server/main.ts",
+    "demo": "node scripts/dev.mjs --demo",
+    "build": "npm run typecheck && vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "check:rules": "tsx scripts/check-rules.ts",
+    "check": "npm run lint && npm run typecheck && npm test && npm run check:rules",
+    "e2e": "tsx e2e/run.ts",
+    "fixtures:capture": "tsx scripts/capture-fixtures.ts",
+    "fixtures:record": "tsx scripts/record-live.ts",
+    "preview:png": "tsx scripts/render-previews.ts",
+    "simulate": "evenhub-simulator http://localhost:5173",
+    "pack": "npm run build && evenhub pack app.json dist -o oddsup.ehpk --sdk-ver 0.0.16",
+    "e2e:final": "tsx e2e/final.ts",
+    "demo:final": "node scripts/dev.mjs --final",
+    "fixtures:final": "tsx scripts/capture-final.ts"
+  },
+  "dependencies": {
+    "@evenrealities/even_hub_sdk": "0.0.16",
+    "@evenrealities/pretext": "0.1.4",
+    "https-proxy-agent": "^7.0.6",
+    "undici": "^7.16.0",
+    "ws": "^8.18.3"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.0",
+    "@evenrealities/evenhub-cli": "0.2.0",
+    "@evenrealities/evenhub-simulator": "0.9.5",
+    "@types/node": "^22.19.0",
+    "@types/ws": "^8.18.1",
+    "eslint": "^9.39.0",
+    "globals": "^16.5.0",
+    "tsx": "^4.20.0",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.46.0",
+    "vite": "~7.1.12",
+    "vitest": "~3.2.4"
+  }
+}

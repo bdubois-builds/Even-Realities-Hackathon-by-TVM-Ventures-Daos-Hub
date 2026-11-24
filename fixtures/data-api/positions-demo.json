@@ -1,0 +1,49 @@
+{
+ "_note": "Demo persona in the exact Data API v2 /v2/positions response shape. Markets, tokens and prices are real (fixtures/gamma); the wallet address and sizes are synthetic so no real person's portfolio is shown.",
+ "data": [
+  {
+   "proxy_wallet": "0x0dd500000000000000000000000000000000d3a0",
+   "condition_id": "0x7abb7d4706f5c8c823283318d5f547e2743d9ef841e95e69b9404105193087ee",
+   "token_id": "94167371827984471894045605126463826164433814364228698248587444579028950793466",
+   "outcome": "Bucks",
+   "outcome_index": 0,
+   "title": "Bucks vs. Raptors",
+   "slug": "nba-mil-tor-2026-11-23",
+   "event_id": "1346978",
+   "event_slug": "nba-mil-tor-2026-11-23",
+   "status": "OPEN",
+   "current_size": 40.0,
+   "avg_price": 0.5,
+   "entry_cost_usdc": 20.0,
+   "current_price": 0.465,
+   "current_value": 18.6,
+   "realized_pnl": 0.0,
+   "unrealized_pnl": -1.4
+  },
+  {
+   "proxy_wallet": "0x0dd500000000000000000000000000000000d3a0",
+   "condition_id": "0x2db3884d52924834ce12b45c71d3f4776e777f6d52b8f68b352dccafcc774779",
+   "token_id": "87131595788159393062595677967957433056207652306965953926256707071783509747076",
+   "outcome": "No",
+   "outcome_index": 1,
+   "title": "Will Bitcoin dip to $60,000 November 23-29?",
+   "slug": "will-bitcoin-dip-to-60k-november-23-29-2026",
+   "event_id": "1446094",
+   "event_slug": "what-price-will-bitcoin-hit-november-23-29-2026",
+   "status": "OPEN",
+   "current_size": 30.0,
+   "avg_price": 0.8,
+   "entry_cost_usdc": 24.0,
+   "current_price": 0.025,
+   "current_value": 0.75,
+   "realized_pnl": 0.0,
+   "unrealized_pnl": -23.25
+  }
+ ],
+ "pagination": {
+  "limit": 100,
+  "offset": 0,
+  "has_more": false,
+  "next_cursor": null
+ }
+}

@@ -1,0 +1,11 @@
+{
+ "capturedAt": "2026-11-24T03:38:19.679Z",
+ "replayStartedAt": "2026-11-24T02:44:11.790Z",
+ "t0": 1795488251790,
+ "sources": {
+  "liveEvents": "GET https://gamma-api.polymarket.com/events/keyset?live=true&closed=false",
+  "topEvents": "GET https://gamma-api.polymarket.com/events/keyset?closed=false&order=volume24hr&ascending=false",
+  "priceHistory": "GET https://clob.polymarket.com/prices-history",
+  "replay": "wss://ws-subscriptions-clob.polymarket.com/ws/market + wss://sports-api.polymarket.com/ws"
+ }
+}

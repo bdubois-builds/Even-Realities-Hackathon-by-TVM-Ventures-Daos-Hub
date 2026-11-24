@@ -1,0 +1,27 @@
+{
+ "_note": "Synthetic demo wallet in the Data API v2 /v2/positions shape; market and token are real.",
+ "data": [
+  {
+   "proxy_wallet": "0x0dd500000000000000000000000000000000d3a0",
+   "condition_id": "0xfef657b2f9ed83dd3db24c61d115203e836f9967289cd3281b6b91dcd7338104",
+   "token_id": "19239676013860700691088049092452970929374202302906885826905266414962485495014",
+   "outcome": "Yes",
+   "title": "Will Paris Saint-Germain FC win on 2026-05-30?",
+   "event_id": "507693",
+   "status": "OPEN",
+   "current_size": 50,
+   "current_value": 18.75
+  },
+  {
+   "proxy_wallet": "0x0dd500000000000000000000000000000000d3a0",
+   "condition_id": "0x6e9f90a6f471b52d03499a81586ca478519474eb152f1327c8c767f020d62529",
+   "token_id": "104259436423064082971150541232006260758664018969024622611484550356541952860834",
+   "outcome": "Yes",
+   "title": "Will PSG win the 2025–26 Champions League?",
+   "event_id": "33506",
+   "status": "OPEN",
+   "current_size": 20,
+   "current_value": 10.5
+  }
+ ]
+}
