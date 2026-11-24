@@ -23,7 +23,8 @@ export interface FakeTelegram {
   pushUpdate(u: Record<string, unknown>): void
   privateMessage(fromId: number, text: string, username?: string): void
   groupMessage(chatId: number, title: string, fromId: number, text: string, username?: string): void
-  callback(fromId: number, data: string): void
+  /** A tap on an inline button; pass `group` when the button sits under a message in a group. */
+  callback(fromId: number, data: string, opts?: { username?: string; group?: { id: number; title: string } }): void
   waitFor(pred: (m: SentMessage) => boolean, timeoutMs?: number): Promise<SentMessage>
   stop(): Promise<void>
 }
@@ -123,8 +124,9 @@ export async function startFakeTelegram(opts: { token?: string; username?: strin
     groupMessage(chatId, title, fromId, text, username) {
       pushUpdate({ message: { message_id: nextId, date: 0, text, from: user(fromId, username), chat: { id: chatId, type: 'group', title } } })
     },
-    callback(fromId, data) {
-      pushUpdate({ callback_query: { id: `cb${nextId}`, from: user(fromId), data } })
+    callback(fromId, data, opts) {
+      const chat = opts?.group ? { id: opts.group.id, type: 'group', title: opts.group.title } : { id: fromId, type: 'private' }
+      pushUpdate({ callback_query: { id: `cb${nextId}`, from: user(fromId, opts?.username), data, message: { message_id: nextId, date: 0, chat } } })
     },
     async waitFor(pred, timeoutMs = 8000) {
       const deadline = Date.now() + timeoutMs

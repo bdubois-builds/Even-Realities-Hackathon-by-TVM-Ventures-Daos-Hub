@@ -268,7 +268,10 @@ export interface PortfolioSummary {
 }
 
 /** Pushed to one user's live stream (never to anyone else). */
-export type UserEvent = { type: 'settled'; bet: PaperBet }
+export type UserEvent =
+  | { type: 'settled'; bet: PaperBet }
+  /** A watch-party friend backed a side from Telegram: one short line for the card's fact. */
+  | { type: 'social'; marketId: string; text: string }
 
 export interface LaunchPayload {
   mode: 'live' | 'signal'

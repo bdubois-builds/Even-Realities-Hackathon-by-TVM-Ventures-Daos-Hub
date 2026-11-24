@@ -67,6 +67,11 @@ export class Service {
     return () => this.userListeners.delete(fn)
   }
 
+  /** Push an event to one user's listeners (e.g. a friend backed a side in their watch party). */
+  notifyUser(userId: string, e: UserEvent): void {
+    for (const fn of this.userListeners) fn(userId, e)
+  }
+
   /** Wired by main.ts when the Telegram bot is configured. */
   setSharer(fn: Sharer | null): void {
     this.sharer = fn

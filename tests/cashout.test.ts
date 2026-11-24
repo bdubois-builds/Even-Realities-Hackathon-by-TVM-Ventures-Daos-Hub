@@ -172,7 +172,7 @@ describe('settlement', () => {
     await pump
     // Only this wearer's bet arrives on this wearer's stream.
     expect(seen).toHaveLength(1)
-    expect(seen[0]!.bet).toMatchObject({ id: win.id, status: 'won', value: win.shares })
+    expect(seen[0]).toMatchObject({ type: 'settled', bet: { id: win.id, status: 'won', value: win.shares } })
 
     const mine = await call<PortfolioSummary>('GET', '/v1/portfolio')
     expect(mine.bets[0]).toMatchObject({ status: 'won', value: win.shares })

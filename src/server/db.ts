@@ -95,6 +95,12 @@ export function openDb(path: string): Db {
       until INTEGER NOT NULL,
       PRIMARY KEY (user_id, market_id)
     );
+    -- Who plays in which watch-party group (for /leaderboard). Ids only.
+    CREATE TABLE IF NOT EXISTS telegram_party (
+      chat_id TEXT NOT NULL,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      PRIMARY KEY (chat_id, user_id)
+    );
   `)
   // Databases created by an earlier build: add the columns introduced since.
   addColumn(db, 'quotes', 'kind', "TEXT NOT NULL DEFAULT 'buy'")

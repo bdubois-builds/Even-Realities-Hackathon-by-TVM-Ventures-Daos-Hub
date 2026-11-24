@@ -34,6 +34,9 @@ export interface Config {
   telegramBotUsername: string | null
   /** Min seconds between two Telegram alerts for the same user and market. */
   alertCooldownSec: number
+  /** New device sessions per IP per minute, and voice commands per user per minute. */
+  rateSessionsPerMin: number
+  rateVoicePerMin: number
 }
 
 function pick<T extends string>(v: string | undefined, allowed: readonly T[], dflt: T): T {
@@ -65,5 +68,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     telegramWebhookSecret: env.TELEGRAM_WEBHOOK_SECRET || null,
     telegramBotUsername: env.TELEGRAM_BOT_USERNAME || null,
     alertCooldownSec: Math.max(0, Number(env.ALERT_COOLDOWN_SEC ?? 300)),
+    rateSessionsPerMin: Math.max(1, Number(env.RATE_SESSIONS_PER_MIN ?? 60) || 60),
+    rateVoicePerMin: Math.max(1, Number(env.RATE_VOICE_PER_MIN ?? 30) || 30),
   }
 }

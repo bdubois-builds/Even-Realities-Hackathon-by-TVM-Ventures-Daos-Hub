@@ -56,6 +56,12 @@ const CURVE_MIN_REDRAW_MS = 3000
 /** How long a goal / final takes over the curve, and when its rays move once. */
 const BURST_MS = 3200
 const BURST_PHASE_MS = 900
+/** A watch-party line stays a little longer than a score highlight: it has a name to read. */
+const SOCIAL_MS = 6500
+/** After the final whistle, the card shows FINAL first; the bet's result follows. */
+const RESULT_DELAY_MS = 2600
+/** Live price redraws: at most one per second of REAL time, whatever the replay speed. */
+const LIVE_RENDER_MIN_MS = 1000
 
 export class Controller {
   private stack: Screen[] = [{ name: 'loading' }]
@@ -67,6 +73,10 @@ export class Controller {
   private baseline = new Map<string, number>()
   private highlight = new Map<string, { text: string; until: number }>()
   private burst = new Map<string, { word: string; sub: string; at: number }>()
+  /** Paper bets this wearer has open, so a result that landed while the app was away is shown on return. */
+  private openBets = new Set<string>()
+  private lastLiveRender = 0
+  private liveRenderQueued = false
   private moved = new Set<string>()
   private closeStream: (() => void) | null = null
   private streamKey = ''
@@ -111,6 +121,10 @@ export class Controller {
     }
     void this.api.presence(true).catch(() => undefined)
     void this.refreshTelegram()
+    void this.api
+      .portfolio()
+      .then((p) => p.bets.filter((b) => b.status === 'open').forEach((b) => this.openBets.add(b.id)))
+      .catch(() => undefined)
     await this.loadRoot()
   }
 
@@ -173,7 +187,11 @@ export class Controller {
     // FOREGROUND_EXIT after a firmware-menu pick while the app stays visible, so
     // an input while paused counts as FOREGROUND_ENTER: refresh once, then act.
     if (!this.foreground) await this.enterForeground()
-    if (g.kind === 'menu') return this.openMenuItem(g.id)
+    if (g.kind === 'menu') {
+      // A firmware-menu pick while listening must not leave the mic open behind the new screen.
+      if (this.top.name === 'listening') await this.cancelListening(false)
+      return this.openMenuItem(g.id)
+    }
     const s = this.top
     console.log(`[oddsup] gesture=${g.kind} screen=${s.name}`)
 
@@ -382,6 +400,7 @@ export class Controller {
     }
     console.log(`[oddsup] paper bet placed stake=${r.bet.stake} outcome="${r.bet.outcomeLabel}" price=${r.bet.price}`)
     this.events.onBet?.(r.bet)
+    this.openBets.add(r.bet.id)
     await Promise.all([this.refreshTelegram(), this.refreshPosition(r.bet.marketId)])
     const receipt: Screen = { name: 'receipt', bet: r.bet, pulse: 0, share: this.telegramLinked ? 'ready' : 'off', shareNote: null }
     // If the wearer backed out while the confirm was in flight, the bet still happened: show it.
@@ -460,6 +479,7 @@ export class Controller {
     const sale = r.sale
     console.log(`[oddsup] cashed out stake=${sale.stake} value=${sale.value} pnl=${sale.pnl} outcome="${sale.outcomeLabel}"`)
     this.events.onLedger?.()
+    for (const id of sale.betIds) this.openBets.delete(id)
     await Promise.all([this.refreshTelegram(), this.refreshPosition(sale.marketId)])
     const done: Screen = {
       name: 'result',
@@ -477,13 +497,27 @@ export class Controller {
 
   /** The stream says one of this wearer's paper bets settled: show the result once. */
   private onUserEvent(e: UserEvent): void {
-    if (e.type !== 'settled' || !this.foreground) return
+    if (!this.foreground) return
+    if (e.type === 'social') {
+      // A friend backed a side in the Telegram watch party: one line on that market's card.
+      console.log(`[oddsup] watch party market=${e.marketId}`)
+      this.highlight.set(e.marketId, { text: e.text, until: this.now() + SOCIAL_MS })
+      this.later(() => void this.renderIfShowing(e.marketId), SOCIAL_MS + 50)
+      return void this.renderIfShowing(e.marketId)
+    }
     const b = e.bet
     console.log(`[oddsup] paper bet settled status=${b.status} pnl=${(b.value - b.stake).toFixed(2)}`)
     this.events.onLedger?.()
+    this.openBets.delete(b.id)
     for (const s of this.stack) if (s.name === 'cards') for (const c of s.cards) if (c.market.id === b.marketId) c.position = null
-    // Never interrupt speaking or a confirm in progress; the portfolio has it either way.
-    if (this.top.name === 'listening' || this.top.name === 'confirm' || this.top.name === 'position') return
+    // Let the final whistle land on the card first, then show what it meant for the bet.
+    this.later(() => this.showResult(b), RESULT_DELAY_MS)
+  }
+
+  /** "Paper bet won/lost" for a settled bet. Never interrupts speaking or a confirm in progress. */
+  private showResult(b: PaperBet): void {
+    const t = this.top.name
+    if (t === 'listening' || t === 'confirm' || t === 'position' || t === 'result') return
     void this.push({
       name: 'result',
       head: b.status === 'won' ? 'Paper bet won' : 'Paper bet lost',
@@ -527,11 +561,12 @@ export class Controller {
     this.ticker = null
   }
 
-  private async cancelListening(): Promise<void> {
+  private async cancelListening(render = true): Promise<void> {
     this.stopTicker()
     this.recorder.cancel()
     await this.display.call('mic off', () => this.host.audio(false))
-    await this.back()
+    if (render) return this.back()
+    if (this.top.name === 'listening') this.stack.pop()
   }
 
   private async finishListening(): Promise<void> {
@@ -572,7 +607,7 @@ export class Controller {
         if (this.top.name === 'cards') return this.moveCard(1)
         return this.render()
       case 'back':
-        return this.render()
+        return this.stack.length > 1 ? this.back() : this.render()
       case 'cashout':
         // Voice only opens the cash-out screen; closing the bet still takes one tap.
         this.trackCard(a.card)
@@ -660,7 +695,21 @@ export class Controller {
     const top = this.top
     if (top.name === 'position' && top.card.market.id === u.marketId && u.prices) return void this.requote(top)
     const cur = this.currentCard()
-    if (cur?.market.id === u.marketId && (top.name === 'cards' || top.name === 'confirm')) void this.render()
+    if (cur?.market.id !== u.marketId || (top.name !== 'cards' && top.name !== 'confirm')) return
+    // Highlights draw at once; plain price ticks are held to one redraw per real second.
+    if (u.highlight) return void this.render()
+    const wait = LIVE_RENDER_MIN_MS - (this.now() - this.lastLiveRender)
+    if (wait <= 0) {
+      this.lastLiveRender = this.now()
+      return void this.render()
+    }
+    if (this.liveRenderQueued) return
+    this.liveRenderQueued = true
+    this.later(() => {
+      this.liveRenderQueued = false
+      this.lastLiveRender = this.now()
+      if (this.top.name === 'cards' || this.top.name === 'confirm') void this.render()
+    }, wait)
   }
 
   private async renderIfShowing(marketId: string): Promise<void> {
@@ -726,9 +775,33 @@ export class Controller {
     console.log('[oddsup] foreground enter: refreshing once')
     this.foreground = true
     void this.api.presence(true).catch(() => undefined)
-    await this.refreshTop()
+    const [, settled] = await Promise.all([this.refreshTop(), this.settledWhileAway()])
+    if (settled && this.top.name !== 'result') {
+      // A paper bet settled while the app was away: that is what the single redraw shows.
+      console.log(`[oddsup] settled while away status=${settled.status}`)
+      this.stack.push({
+        name: 'result',
+        head: settled.status === 'won' ? 'Paper bet won' : 'Paper bet lost',
+        pnl: Math.round((settled.value - settled.stake) * 100) / 100,
+        detail: `${money(settled.stake)} on ${settled.outcomeLabel} at ${cents(settled.price)}`,
+        betId: settled.id,
+        pulse: 1,
+        share: this.telegramLinked ? 'ready' : 'off',
+        shareNote: null,
+      })
+    }
     this.syncStream()
     await this.display.resume(this.pageFor(this.top))
+  }
+
+  /** Of the bets that were open when we last looked, the first that has since been settled. */
+  private async settledWhileAway(): Promise<PaperBet | null> {
+    if (!this.openBets.size) return null
+    const p = await this.api.portfolio().catch(() => null)
+    if (!p) return null
+    const done = p.bets.filter((b) => this.openBets.has(b.id) && b.status !== 'open')
+    for (const b of done) this.openBets.delete(b.id)
+    return done.find((b) => b.status === 'won' || b.status === 'lost') ?? null
   }
 
   /** Re-fetch the data behind the current screen so the single redraw is fresh. */

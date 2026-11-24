@@ -72,6 +72,16 @@ export function createApp(deps: AppDeps): Server {
     if (u.game?.ended || service.store.get(u.marketId)?.ended) service.settleMarket(u.marketId)
   })
   const ctxOf = (q: URLSearchParams) => ({ marketId: q.get('marketId'), focus: q.has('focus') ? Number(q.get('focus')) : null })
+  // Fixed one-minute windows, in memory: enough to stop a loop from minting sessions or burning STT quota.
+  const windows = new Map<string, { start: number; n: number }>()
+  const limit = (key: string, perMinute: number): void => {
+    const now = Date.now()
+    if (windows.size > 5000) for (const [k, w] of windows) if (now - w.start >= 60_000) windows.delete(k)
+    const w = windows.get(key)
+    if (!w || now - w.start >= 60_000) return void windows.set(key, { start: now, n: 1 })
+    if (++w.n > perMinute) throw new HttpErr(429, 'rate limited')
+  }
+  const ipOf = (req: IncomingMessage) => req.socket.remoteAddress ?? 'unknown'
 
   route('GET', '/v1/health', () => ({
     ok: true,
@@ -83,6 +93,7 @@ export function createApp(deps: AppDeps): Server {
   }), false)
 
   route('POST', '/v1/session', async (c) => {
+    limit(`session|${ipOf(c.req)}`, cfg.rateSessionsPerMin)
     const b = ((await c.body()) ?? {}) as { evenUid?: string | number | null }
     return service.createSession(b.evenUid != null ? String(b.evenUid) : null)
   }, false)
@@ -130,6 +141,7 @@ export function createApp(deps: AppDeps): Server {
 
   route('POST', '/v1/stt', async (c) => {
     const userId = need(c.userId)
+    limit(`stt|${userId}`, cfg.rateVoicePerMin)
     const t0 = Date.now()
     const wav = await c.raw(MAX_WAV_BYTES)
     const info = parseWav(wav)

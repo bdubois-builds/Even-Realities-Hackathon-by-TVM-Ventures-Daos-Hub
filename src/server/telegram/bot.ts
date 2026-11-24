@@ -26,6 +26,8 @@ import type { InlineButton, ReplyMarkup, TelegramApi, TgCallbackQuery, TgMessage
 const PAIR_TTL_MS = 10 * 60_000
 const MUTE_MS = 2 * 3600_000
 const STALE_MS = 2 * 60_000
+/** Paper dollars behind each "back this side" button in a group. */
+const PARTY_STAKE = 10
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 
 const TOPIC_EMOJI: Partial<Record<Topic, string>> = {
@@ -132,6 +134,7 @@ export class TelegramBot {
         { command: 'portfolio', description: 'Your paper portfolio' },
         { command: 'alerts', description: 'Alerts when your glasses are off: /alerts on|off' },
         { command: 'watchparty', description: 'In a group: post shared paper bets here' },
+        { command: 'leaderboard', description: 'In a group: paper P/L of the watch party' },
         { command: 'help', description: 'What OddsUp can do' },
       ])
       .catch(() => undefined)
@@ -256,7 +259,7 @@ export class TelegramBot {
       case 'help':
         return this.send(
           m.chat.id,
-          '/odds <team or market> · /live · /portfolio · /alerts on|off · /watchparty (in a group) · /unlink\n\nPaper trading only: no real orders, no funds, not financial advice.',
+          '/odds <team or market> · /live · /portfolio · /alerts on|off · /watchparty and /leaderboard (in a group) · /unlink\n\nPaper trading only: no real orders, no funds, not financial advice.',
         )
       case 'odds':
         return this.odds(m, arg, linked?.user_id ?? null)
@@ -275,7 +278,14 @@ export class TelegramBot {
         if (m.chat.type === 'private') return this.send(m.chat.id, 'Use /watchparty inside a group (add me to the group first).')
         if (!linked) return this.send(m.chat.id, 'Only a linked OddsUp user can pick this group. Link from the OddsUp phone screen first.')
         this.db.prepare('UPDATE telegram_links SET share_chat_id = ?, share_title = ? WHERE user_id = ?').run(String(m.chat.id), m.chat.title ?? 'this group', linked.user_id)
-        return this.send(m.chat.id, `🟢 Watch party set. Paper bets ${linked.username ? `@${linked.username}` : 'you'} share from the glasses will post here.`)
+        this.joinParty(m.chat.id, linked.user_id)
+        return this.send(
+          m.chat.id,
+          `🟢 Watch party set. Paper bets ${linked.username ? `@${linked.username}` : 'you'} share from the glasses will post here. Anyone can back a side with the buttons under a card; /leaderboard ranks the party.`,
+        )
+      case 'leaderboard':
+      case 'party':
+        return this.leaderboard(m)
       case 'unlink':
         if (!linked) return this.send(m.chat.id, 'Nothing to unlink.')
         this.db.prepare('DELETE FROM telegram_links WHERE user_id = ?').run(linked.user_id)
@@ -292,6 +302,11 @@ export class TelegramBot {
     const prev =
       this.link(row.user_id) ??
       (this.db.prepare('SELECT * FROM telegram_links WHERE chat_id = ? ORDER BY linked_at DESC').get(String(m.chat.id)) as LinkRow | undefined)
+    // Someone who already played from Telegram (party buttons) keeps their paper bets and party seats when they pair glasses.
+    if (prev && prev.user_id !== row.user_id) {
+      this.db.prepare('UPDATE paper_bets SET user_id = ? WHERE user_id = ?').run(row.user_id, prev.user_id)
+      this.db.prepare('UPDATE OR IGNORE telegram_party SET user_id = ? WHERE user_id = ?').run(row.user_id, prev.user_id)
+    }
     // Re-pairing from a new session moves the link: one chat never gets the same alert twice.
     this.db.prepare('DELETE FROM telegram_links WHERE chat_id = ? AND user_id <> ?').run(String(m.chat.id), row.user_id)
     this.db
@@ -313,6 +328,87 @@ export class TelegramBot {
     return { text: 'View on Polymarket ↗', url: `https://polymarket.com/event/${encodeURIComponent(market.eventSlug)}` }
   }
 
+  /** Card keyboard: a row of "back this side" paper buttons (open markets only), then the Polymarket link. */
+  private keyboard(market: Market, sharerUserId: string | null): ReplyMarkup {
+    const bets = this.betButtons(market, sharerUserId)
+    return { inline_keyboard: bets.length ? [bets, [this.polymarketButton(market)]] : [[this.polymarketButton(market)]] }
+  }
+
+  // ------------------------------------------------------------ watch party: friends play from Telegram
+  /** One button per outcome under a card: a tap places that PAPER bet for whoever tapped (their own guardrails apply). */
+  private betButtons(market: Market, sharerUserId: string | null, stake = PARTY_STAKE): InlineButton[] {
+    if (market.closed || market.ended) return []
+    return market.outcomes.slice(0, 3).map((o, i) => {
+      const full = `b|${market.id}|${i}|${stake}|${sharerUserId ?? ''}`
+      // Telegram caps callback_data at 64 bytes; the sharer id is a nice-to-have.
+      return { text: `${o.label} · ${money(stake)}`, callback_data: Buffer.byteLength(full) <= 64 ? full : `b|${market.id}|${i}|${stake}|` }
+    })
+  }
+
+  private joinParty(chatId: number | string, userId: string): void {
+    this.db.prepare('INSERT OR IGNORE INTO telegram_party (chat_id, user_id) VALUES (?, ?)').run(String(chatId), userId)
+  }
+
+  /** The OddsUp user behind a Telegram account; friends without glasses get a paper account on first use. */
+  private userFor(from: { id: number; username?: string; first_name?: string }): LinkRow {
+    const known = this.linkByTelegramUser(from.id)
+    if (known) return known
+    const { userId } = this.service.createSession(null)
+    this.db
+      .prepare('INSERT INTO telegram_links (user_id, chat_id, tg_user_id, username, alerts, linked_at) VALUES (?, ?, ?, ?, 0, ?)')
+      .run(userId, String(from.id), String(from.id), from.username ?? from.first_name ?? null, Date.now())
+    return this.link(userId)!
+  }
+
+  private async partyBet(q: TgCallbackQuery): Promise<void> {
+    const [, marketId = '', idx = '', stakeRaw = '', sharer = ''] = (q.data ?? '').split('|')
+    const market = this.service.store.get(marketId)
+    const outcomeIndex = Number(idx)
+    const stake = Number(stakeRaw)
+    if (!market || !market.outcomes[outcomeIndex] || !(stake > 0)) return void (await this.api.answerCallbackQuery(q.id, 'Market unavailable'))
+    const who = this.userFor(q.from)
+    // The button tap is the explicit confirmation for exactly this side and amount; all guardrails still apply.
+    const quote = this.service.quote(who.user_id, market.id, outcomeIndex, stake, 'tap')
+    if ('block' in quote) return void (await this.api.answerCallbackQuery(q.id, `Not placed: ${quote.block.message}`))
+    const placed = this.service.confirm(who.user_id, quote.quote.quoteId, 'tap')
+    if ('block' in placed) return void (await this.api.answerCallbackQuery(q.id, `Not placed: ${placed.block.message}`))
+    const b = placed.bet
+    const name = who.username ? `@${who.username}` : 'A friend'
+    await this.api.answerCallbackQuery(q.id, `PAPER bet placed: ${money(b.stake)} on ${b.outcomeLabel} at ${cents(b.price)}`)
+    const chat = q.message?.chat
+    let versus = ''
+    if (sharer && sharer !== who.user_id) {
+      const theirs = this.service.positionFor(sharer, market)
+      const sharerName = this.link(sharer)?.username
+      if (theirs && sharerName) versus = theirs.outcomeIndex === outcomeIndex ? ` · with @${sharerName}` : ` · against @${sharerName}`
+      // The wearer reads it on the glasses (only while that card is on screen).
+      this.service.notifyUser(sharer, { type: 'social', marketId: market.id, text: `${name}: ${money(b.stake)} on ${b.outcomeLabel}` })
+    }
+    if (chat && chat.type !== 'private') {
+      this.joinParty(chat.id, who.user_id)
+      if (sharer) this.joinParty(chat.id, sharer)
+      await this.send(chat.id, `🎯 ${name}: PAPER ${money(b.stake)} on ${b.outcomeLabel} at ${cents(b.price)}${versus}`)
+    }
+    this.log('party bet')
+  }
+
+  private async leaderboard(m: TgMessage): Promise<void> {
+    if (m.chat.type === 'private') return this.send(m.chat.id, 'Use /leaderboard in your watch-party group.')
+    const members = this.db.prepare('SELECT user_id FROM telegram_party WHERE chat_id = ?').all(String(m.chat.id)) as Array<{ user_id: string }>
+    const rows: Array<{ name: string; pnl: number; open: number }> = []
+    for (const { user_id } of members) {
+      const l = this.link(user_id)
+      if (!l) continue
+      const p = (await this.service.portfolio(user_id)).paper
+      rows.push({ name: l.username ? `@${l.username}` : 'A friend', pnl: Math.round((p.openValue - p.openStake + p.realizedPnl) * 100) / 100, open: p.openCount })
+    }
+    if (!rows.length) return this.send(m.chat.id, 'No paper bets in this party yet. Share one from the glasses, or tap a side under a card.')
+    rows.sort((a, b) => b.pnl - a.pnl || a.name.localeCompare(b.name))
+    const medal = ['🥇', '🥈', '🥉']
+    const lines = rows.slice(0, 10).map((r, i) => `${medal[i] ?? `${i + 1}.`} ${r.name}  ${r.pnl >= 0 ? '+' : '-'}${money(Math.abs(r.pnl), { cents: true })}${r.open ? ` · ${r.open} open` : ''}`)
+    await this.send(m.chat.id, `🏆 Watch party · paper P/L\n${lines.join('\n')}\n(Paper trading — not real money)`)
+  }
+
   private caption(card: Card, lead?: string): string {
     const m = card.market
     const o = m.outcomes[card.focus]!
@@ -326,7 +422,7 @@ export class TelegramBot {
     const card = query ? await this.service.ask(uid, query, null) : (await this.service.launch(uid)).cards[0]
     if (!card) return this.send(m.chat.id, `No open market found${query ? ' for that' : ''}. Try /live.`)
     const curve = await this.service.store.curve(card.market.id, card.focus)
-    await this.sendCard(m.chat.id, marketCardImage(card, curve), this.caption(card), { inline_keyboard: [[this.polymarketButton(card.market)]] })
+    await this.sendCard(m.chat.id, marketCardImage(card, curve), this.caption(card), this.keyboard(card.market, null))
   }
 
   private async live(m: TgMessage, userId: string | null): Promise<void> {
@@ -357,6 +453,7 @@ export class TelegramBot {
       await this.api.answerCallbackQuery(q.id, 'Muted for 2 hours')
       return
     }
+    if (q.data?.startsWith('b|')) return this.partyBet(q)
     await this.api.answerCallbackQuery(q.id, 'OddsUp')
   }
 
@@ -397,7 +494,7 @@ export class TelegramBot {
     }
     const payout = Math.floor(bet.shares * 100) / 100
     const caption = `🟢 ${who} placed a PAPER bet from their Even G2 glasses:\n${money(bet.stake)} on ${bet.outcomeLabel} at ${cents(bet.price)} — pays ${money(payout, { cents: true })} if right\n${fact}\n(Paper trading — not real money)`
-    await this.sendCard(target, betCardImage(bet, title, fact), caption, market ? { inline_keyboard: [[this.polymarketButton(market)]] } : undefined)
+    await this.sendCard(target, betCardImage(bet, title, fact), caption, market ? this.keyboard(market, userId) : undefined)
     this.log('shared bet')
     return { ok: true, target: l.share_title ?? 'Telegram', message: `Shared to ${l.share_title ?? 'Telegram'}` }
   }

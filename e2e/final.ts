@@ -115,33 +115,89 @@ await segment('Kickoff → Arsenal goal → voice bet on PSG → share to Telegr
   writeFileSync(join(TG_DIR, 'messages.md'), `# Telegram messages sent during the E2E run\n\nBot API calls captured by the fake Telegram server (\`e2e/fake-telegram.ts\`).\n\n${md}`)
   return `${hl.replace(/^.*"(.*)"$/, '$1')} · friend alerted · bet shared to group`
 }, tg)
-await tg.stop()
 
-await segment('PSG equalizer', 84, 3, async (sim) => {
+/** Tap → PAPER confirm → tap (re-quoting if the price moved under us) → receipt → Done. */
+async function tapBet(sim: Sim, title: RegExp): Promise<void> {
+  await sim.input('click', 400)
+  await sim.waitFor(title, 10000)
+  await sleep(1500)
+  for (let i = 0; i < 3; i++) {
+    await sim.input('click', 300)
+    const l = await sim.waitFor(/paper bet placed|confirm blocked code=(PRICE_MOVED|QUOTE_EXPIRED)/, 8000)
+    if (/paper bet placed/.test(l)) break
+  }
+  await sim.waitFor(/screen=receipt/)
+  await sleep(900)
+  await sim.input('click', 400)
+  await sim.waitFor(/screen=cards/)
+}
+
+await segment('62\': paper bet on PSG → equalizer → cash out in one tap → share', 84, 3, async (sim) => {
+  const pair = await api<{ code: string }>('POST', '/v1/demo/telegram-pair')
+  tg.privateMessage(FAN, `/start ${pair.code}`, 'psgfan')
+  await tg.waitFor((m) => m.chatId === String(FAN) && /Glasses linked/.test(m.text) && tg.sent.indexOf(m) > 3)
+  tg.groupMessage(GROUP, 'PSG watch party', FAN, '/watchparty', 'psgfan')
   await sleep(2500)
   await shot(sim, 'before-equalizer')
+  await tapBet(sim, /screen=confirm title="PSG to win"/)
+  await sleep(1800)
+  await shot(sim, 'holding-psg') // the fact now ends with "You ▲$…", the tap reads "Cash out"
   const hl = await sim.waitFor(/highlight market=507693-ml "Goal PSG/, 90000)
-  await sleep(700)
+  await sleep(500)
   await shot(sim, 'goal-psg')
-  await sleep(32000)
+  await sleep(32000) // the market reprices at the next minute mark
   await shot(sim, 'after-equalizer-odds')
-  return hl.replace(/^.*"(.*)"$/, '$1')
-})
+  await sim.input('click', 400)
+  await sim.waitFor(/screen=position title="Cash out PSG\?"/, 10000)
+  await sleep(1800)
+  await shot(sim, 'cash-out-confirm')
+  let sold = ''
+  for (let i = 0; i < 3 && !sold; i++) {
+    await sim.input('click', 300)
+    const l = await sim.waitFor(/cashed out stake=|cashout blocked code=(PRICE_MOVED|QUOTE_EXPIRED)/, 8000)
+    if (/cashed out/.test(l)) sold = l
+  }
+  if (!sold) throw new Error('cash-out did not go through')
+  const pnl = Number(sold.match(/pnl=(-?[\d.]+)/)?.[1])
+  if (!(pnl > 0)) throw new Error(`expected a profit after the equalizer, got ${pnl}`)
+  await sim.waitFor(/screen=result title="Cashed out"/)
+  await sleep(1500)
+  await shot(sim, 'cashed-out')
+  await sim.input('down', 400)
+  await sim.waitFor(/telegram share ok target="PSG watch party"/, 10000)
+  await tg.waitFor((m) => m.method === 'sendPhoto' && m.chatId === String(GROUP) && /cashed out a PAPER bet/.test(m.text))
+  await sleep(1200)
+  await shot(sim, 'cash-out-shared')
+  await sim.input('click', 400)
+  await sim.waitFor(/screen=cards title="PSG vs Arsenal"/)
+  await sleep(1500)
+  await shot(sim, 'back-to-bet') // position closed: the tap reads "Bet" again
+  return `${hl.replace(/^.*"(.*)"$/, '$1')} · cashed out +$${pnl.toFixed(2)} · shared to group`
+}, tg)
 
-await segment('Penalty shootout on the trophy market', 170, 4, async (sim) => {
+await segment('Penalty shootout: paper bet on the trophy → Final → bet settles as won', 170, 4, async (sim) => {
   await sim.input('down', 400)
   await sim.waitFor(/screen=cards title="UEFA Champions League Winner"/)
   await sleep(2500)
   await shot(sim, 'shootout-start')
+  await tapBet(sim, /screen=confirm/)
   for (let i = 0; i < 4; i++) {
-    await sleep(25000)
+    await sleep(22000)
     await shot(sim, `shootout-${i + 1}`)
   }
   const fin = await sim.waitFor(/highlight market=33506-ml "Final/, 120000)
+  const settled = await sim.waitFor(/paper bet settled status=(won|lost)/, 15000)
+  if (!/status=won/.test(settled)) throw new Error(`expected the PSG trophy bet to win: ${settled}`)
+  await sim.waitFor(/screen=result title="Paper bet won"/)
+  await sleep(1500)
+  await shot(sim, 'paper-bet-won')
+  await sim.input('click', 400)
+  await sim.waitFor(/screen=cards/)
   await sleep(1500)
   await shot(sim, 'psg-wins')
-  return fin.replace(/^.*"(.*)"$/, '$1')
-})
+  return `${fin.replace(/^.*"(.*)"$/, '$1')} · ${settled.replace(/^.*(status=\S+ pnl=\S+).*$/, '$1')}`
+}, tg)
+await tg.stop()
 
 const failed = results.filter((r) => !r[1])
 console.log(`\n${results.length - failed.length}/${results.length} final-demo segments passed · screenshots in docs/screenshots/final/`)

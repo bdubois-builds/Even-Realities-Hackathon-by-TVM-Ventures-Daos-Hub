@@ -15,6 +15,7 @@ import { MockStt } from '../src/server/stt'
 import { TelegramApi } from '../src/server/telegram/api'
 import { TelegramBot } from '../src/server/telegram/bot'
 import { parseIntent } from '../src/shared/intents'
+import type { UserEvent } from '../src/shared/types'
 import { FIX, readFix } from './helpers'
 
 const PNG = [0x89, 0x50, 0x4e, 0x47]
@@ -33,6 +34,7 @@ let db: Db
 const logs: string[] = []
 let token = ''
 let userId = ''
+const userEvents: Array<{ uid: string; e: UserEvent }> = []
 
 const call = async <T>(method: string, path: string, body?: unknown): Promise<{ status: number; json: T }> => {
   const res = await fetch(`${base}${path}`, { method, headers: { authorization: `Bearer ${token}` }, body: body === undefined ? undefined : JSON.stringify(body) })
@@ -51,6 +53,7 @@ beforeAll(async () => {
   db = openDb(':memory:')
   const persona = readFix<{ wallet: string; topics: never[]; defaultStake: number; handle: string }>('final/demo-persona.json')
   const service = new Service(db, store, clock, makeBrain(cfg), { demo: true, demoPersona: persona })
+  service.onUserEvent((uid, e) => userEvents.push({ uid, e }))
   presence = new Presence()
   const log = (l: string) => logs.push(l)
   bot = new TelegramBot(new TelegramApi(fake.token, fake.base), db, service, hub, presence, clock, { alertCooldownSec: 300, log })
@@ -140,6 +143,40 @@ describe('Telegram bot (against a fake Bot API server)', () => {
     const r = await call<{ result: { action: string; ok: boolean } }>('POST', '/v1/intent', { text: 'share it with the group' })
     expect(r.json.result).toMatchObject({ action: 'share', ok: true })
     await fake.waitFor((x) => fake.sent.indexOf(x) >= n && x.method === 'sendPhoto' && x.chatId === String(GROUP))
+  })
+
+  it('watch party: a friend backs a side from Telegram, the wearer reads it on the glasses, /leaderboard ranks them', async () => {
+    const GOONER = 777002
+    const shared = [...fake.sent].reverse().find((x) => x.method === 'sendPhoto' && x.chatId === String(GROUP) && /PAPER bet/.test(x.text))!
+    // The shared bet carries one paper button per outcome, tagged with the sharer.
+    const buttons = (shared.replyMarkup as { inline_keyboard: Array<Array<{ text: string; callback_data?: string }>> }).inline_keyboard[0]!
+    expect(buttons.map((b) => b.text)).toEqual(['PSG · $10', 'Draw · $10', 'Arsenal · $10'])
+    const arsenal = buttons[2]!.callback_data!
+    expect(Buffer.byteLength(arsenal)).toBeLessThanOrEqual(64)
+    expect(arsenal).toContain(userId)
+
+    // A friend with no glasses and no account taps "Arsenal · $10" under the card.
+    fake.callback(GOONER, arsenal, { username: 'gooner', group: { id: GROUP, title: 'Final watch party' } })
+    const ack = await fake.waitFor((x) => x.method === 'answerCallbackQuery' && /PAPER bet placed: \$10 on Arsenal at \d+¢/.test(x.text))
+    expect(ack.text).toMatch(/^PAPER bet placed/)
+    const line = await fake.waitFor((x) => x.method === 'sendMessage' && x.chatId === String(GROUP) && /@gooner: PAPER \$10 on Arsenal/.test(x.text))
+    expect(line.text).toMatch(/against @psgfan$/)
+    // The wearer gets it as a line for the glasses, on that market.
+    const social = userEvents.find((x) => x.uid === userId && x.e.type === 'social')
+    expect(social?.e).toMatchObject({ type: 'social', marketId: '507693-ml', text: '@gooner: $10 on Arsenal' })
+
+    // Guardrails hold for Telegram bets too: an immediate second tap hits the cool-down, nothing is placed.
+    fake.callback(GOONER, arsenal, { username: 'gooner', group: { id: GROUP, title: 'Final watch party' } })
+    await fake.waitFor((x) => x.method === 'answerCallbackQuery' && /Not placed: Cool-down/.test(x.text))
+    expect((db.prepare("SELECT COUNT(*) AS n FROM paper_bets b JOIN telegram_links l ON l.user_id = b.user_id WHERE l.tg_user_id = ?").get(String(GOONER)) as { n: number }).n).toBe(1)
+
+    fake.groupMessage(GROUP, 'Final watch party', GOONER, '/leaderboard', 'gooner')
+    const board = await fake.waitFor((x) => x.method === 'sendMessage' && x.chatId === String(GROUP) && /Watch party · paper P\/L/.test(x.text))
+    expect(board.text).toMatch(/@psgfan/)
+    expect(board.text).toMatch(/@gooner/)
+    expect(board.text).toMatch(/not real money/)
+    // Friends who only played from Telegram are never DM'd alerts.
+    expect((db.prepare('SELECT alerts FROM telegram_links WHERE tg_user_id = ?').get(String(GOONER)) as { alerts: number }).alerts).toBe(0)
   })
 
   it('alerts only while the glasses app is away, with cooldown and mute', async () => {
