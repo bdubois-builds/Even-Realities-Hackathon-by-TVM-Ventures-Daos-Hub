@@ -157,6 +157,7 @@ Enter your Polymarket username or `0x…` proxy wallet in the phone companion. I
 - The client wraps the PCM as **WAV** and sends it to `POST /v1/stt`. The backend validates it (16 kHz / mono / 16-bit, ≤ 10 s) and transcribes it with `STT_PROVIDER`. The brain (`BRAIN_MODE=rules` by default, `llm` optional) parses one of `ask · bet · live · portfolio · next · back`.
 - **Bets resolve server-side** (team aliases, yes/no, the card on screen) into a **quote**, and the glasses show the prefilled PAPER confirm. Placing the bet still needs one tap.
 - **Privacy:** audio lives only in memory for one request and is never written to disk. Transcripts are never logged or stored; logs carry only the intent type and latency, and a test enforces this.
+- **Verified with real OpenAI transcription** (`STT_PROVIDER=openai`, `gpt-4o-mini-transcribe`): five spoken test phrases (*bet ten on the Bucks*, *put twenty five dollars on the Raptors*, *what are the odds on bitcoin*, *show my portfolio*, *what's live*) all produced the correct intent and glasses action, at 0.5–1.6 s per command. Re-run it with `npx tsx scripts/stt-smoke.ts <backend-url> file.wav …`. Commands are in English (`language=en`).
 - **Simulator voice-test trigger** (the simulator has no mic): in demo mode, arm a phrase with `POST /v1/demo/voice-test {"utterance": "..."}`, tap a phrase chip on the phone, or open the WebView with `?voice=bet%20ten%20on%20the%20Bucks`. Then hold and release. The same WAV → STT → brain → action pipeline runs.
 
 ## Guardrails (paper)
