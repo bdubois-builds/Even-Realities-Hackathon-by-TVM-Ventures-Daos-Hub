@@ -86,6 +86,7 @@ export class TelegramBot {
   }
 
   async init(): Promise<void> {
+    this.dedupeLinks()
     const me = await this.api.getMe()
     this.username = this.opts.botUsername ?? me.username ?? null
     await this.api
@@ -140,6 +141,21 @@ export class TelegramBot {
     const expiresAt = now + PAIR_TTL_MS
     this.db.prepare('INSERT INTO telegram_pairing (code, user_id, expires_at) VALUES (?, ?, ?)').run(code, userId, expiresAt)
     return { code, deepLink: this.username ? `https://t.me/${this.username}?start=${code}` : null, botUsername: this.username, expiresAt }
+  }
+
+  /** One Telegram chat ↔ one OddsUp user: keep only the most recent pairing per chat. */
+  dedupeLinks(): number {
+    const rows = this.db.prepare('SELECT user_id, chat_id FROM telegram_links ORDER BY linked_at DESC').all() as Array<{ user_id: string; chat_id: string }>
+    const seen = new Set<string>()
+    let removed = 0
+    for (const r of rows) {
+      if (seen.has(r.chat_id)) {
+        this.db.prepare('DELETE FROM telegram_links WHERE user_id = ?').run(r.user_id)
+        removed++
+      } else seen.add(r.chat_id)
+    }
+    if (removed) this.log(`removed ${removed} stale link(s)`)
+    return removed
   }
 
   private link(userId: string): LinkRow | undefined {
@@ -237,14 +253,18 @@ export class TelegramBot {
     if (m.chat.type !== 'private') return this.send(m.chat.id, 'Open the link in a private chat with me to pair your glasses.')
     const row = this.db.prepare('SELECT user_id, expires_at FROM telegram_pairing WHERE code = ?').get(code) as { user_id: string; expires_at: number } | undefined
     if (!row || row.expires_at < this.clock.now()) return this.send(m.chat.id, 'That pairing code expired. Get a fresh one on the OddsUp phone screen.')
-    const prev = this.link(row.user_id)
+    const prev =
+      this.link(row.user_id) ??
+      (this.db.prepare('SELECT * FROM telegram_links WHERE chat_id = ? ORDER BY linked_at DESC').get(String(m.chat.id)) as LinkRow | undefined)
+    // Re-pairing from a new session moves the link: one chat never gets the same alert twice.
+    this.db.prepare('DELETE FROM telegram_links WHERE chat_id = ? AND user_id <> ?').run(String(m.chat.id), row.user_id)
     this.db
       .prepare(
         `INSERT INTO telegram_links (user_id, chat_id, tg_user_id, username, alerts, share_chat_id, share_title, linked_at)
          VALUES (?, ?, ?, ?, 1, ?, ?, ?)
          ON CONFLICT(user_id) DO UPDATE SET chat_id = excluded.chat_id, tg_user_id = excluded.tg_user_id, username = excluded.username, linked_at = excluded.linked_at`,
       )
-      .run(row.user_id, String(m.chat.id), m.from ? String(m.from.id) : null, m.from?.username ?? m.from?.first_name ?? null, prev?.share_chat_id ?? null, prev?.share_title ?? null, this.clock.now())
+      .run(row.user_id, String(m.chat.id), m.from ? String(m.from.id) : null, m.from?.username ?? m.from?.first_name ?? null, prev?.share_chat_id ?? null, prev?.share_title ?? null, Date.now())
     this.db.prepare('DELETE FROM telegram_pairing WHERE code = ?').run(code)
     this.log('linked')
     await this.send(
@@ -341,8 +361,10 @@ export class TelegramBot {
     const game = this.service.store.gameKey(market.id)
     const moment = momentKey(u.highlight ?? '')
     const links = this.db.prepare('SELECT * FROM telegram_links WHERE alerts = 1').all() as unknown as LinkRow[]
+    const chats = new Set<string>()
     let sent = 0
     for (const l of links) {
+      if (chats.has(l.chat_id)) continue
       if (this.presence.isWatching(l.user_id)) continue // the glasses already show it
       const muted = this.db.prepare('SELECT MAX(until) AS until FROM telegram_mutes WHERE user_id = ? AND market_id IN (?, ?)').get(l.user_id, game, market.id) as { until: number | null }
       if (muted.until != null && muted.until > now) continue
@@ -371,6 +393,7 @@ export class TelegramBot {
       const curve = await this.service.store.curve(market.id, card.focus)
       const betLine = bets.length ? `Your paper: ${bets.map((b) => `${money(b.stake)} on ${b.outcomeLabel} at ${cents(b.price)}`).join(', ')}` : 'In your Polymarket wallet'
       const lead = `${TOPIC_EMOJI[market.topics[0] as Topic] ?? '📈'} ${u.highlight}`
+      chats.add(l.chat_id)
       await this.sendCard(l.chat_id, marketCardImage(card, curve, u.highlight ?? card.fact), `${lead}\n${this.caption(card)}\n${betLine}\n(Your glasses app is off — open OddsUp to follow live.)`, {
         inline_keyboard: [[{ text: '🔕 Mute this game', callback_data: `mute:${game}` }, this.polymarketButton(market)]],
       })

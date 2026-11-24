@@ -91,6 +91,29 @@ describe('Telegram bot (against a fake Bot API server)', () => {
     await fake.waitFor((m) => m.chatId === '9' && /expired/.test(m.text))
   })
 
+  it('re-pairing the same chat from a new session moves the link (no duplicate alerts)', async () => {
+    const CHAT = 4242
+    const sessions: Array<{ token: string }> = []
+    for (let i = 0; i < 2; i++) {
+      const s = (await (await fetch(`${base}/v1/session`, { method: 'POST', body: '{}' })).json()) as { token: string }
+      const p = (await (await fetch(`${base}/v1/telegram/pair`, { method: 'POST', headers: { authorization: `Bearer ${s.token}` } })).json()) as { code: string }
+      const n = fake.sent.length
+      fake.privateMessage(CHAT, `/start ${p.code}`, 'reloader')
+      await fake.waitFor((m) => m.chatId === String(CHAT) && /Glasses linked/.test(m.text) && fake.sent.indexOf(m) >= n)
+      sessions.push(s)
+    }
+    const status = async (t: string) => ((await (await fetch(`${base}/v1/telegram/status`, { headers: { authorization: `Bearer ${t}` } })).json()) as { linked: boolean }).linked
+    expect(await status(sessions[0]!.token)).toBe(false)
+    expect(await status(sessions[1]!.token)).toBe(true)
+    expect((db.prepare('SELECT COUNT(*) AS n FROM telegram_links WHERE chat_id = ?').get(String(CHAT)) as { n: number }).n).toBe(1)
+    // A legacy duplicate (from before this fix) is cleaned up at start-up.
+    db.prepare("INSERT INTO users (id, created_at) VALUES ('legacy', 0)").run()
+    db.prepare("INSERT INTO telegram_links (user_id, chat_id, alerts, linked_at) VALUES ('legacy', ?, 1, 0)").run(String(CHAT))
+    expect(bot.dedupeLinks()).toBe(1)
+    fake.privateMessage(CHAT, '/unlink')
+    await fake.waitFor((m) => m.chatId === String(CHAT) && /Unlinked/.test(m.text))
+  })
+
   it('answers /odds in a group with the exact glasses card image', async () => {
     fake.groupMessage(GROUP, 'Final watch party', 12, '/odds@OddsUpBot psg')
     const m = await fake.waitFor((x) => x.method === 'sendPhoto' && x.chatId === String(GROUP))
