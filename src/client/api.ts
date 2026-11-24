@@ -1,4 +1,17 @@
-import type { Card, GuardrailBlock, Intent, LaunchPayload, LiveUpdate, PaperBet, PaperQuote, PortfolioSummary, UserSettings } from '../shared/types'
+import type {
+  Card,
+  CashoutQuote,
+  CashoutResult,
+  GuardrailBlock,
+  Intent,
+  LaunchPayload,
+  LiveUpdate,
+  PaperBet,
+  PaperQuote,
+  PortfolioSummary,
+  UserEvent,
+  UserSettings,
+} from '../shared/types'
 
 // The ONLY network surface of the WebView: our own backend. No Polymarket,
 // STT or LLM hosts and no API keys ever appear in the client bundle.
@@ -12,6 +25,7 @@ export type VoiceAction =
   | { action: 'next' }
   | { action: 'back' }
   | { action: 'share'; ok: boolean; target: string | null; message: string }
+  | { action: 'cashout'; quote: CashoutQuote; card: Card }
   | { action: 'none'; message: string }
 
 export interface VoiceResult {
@@ -91,6 +105,11 @@ export class Api {
   quote = (marketId: string, outcomeIndex: number, stake: number, source: 'tap' | 'voice') => this.req<QuoteResult>('POST', '/v1/paper/quote', { marketId, outcomeIndex, stake, source })
   /** `confirmation` must be the literal 'tap' — only an explicit tap/ring press confirms. */
   confirm = (quoteId: string, confirmation: 'tap') => this.req<ConfirmResult>('POST', '/v1/paper/confirm', { quoteId, confirmation })
+  cashoutQuote = (marketId: string, outcomeIndex?: number) =>
+    this.req<{ quote: CashoutQuote } | { block: GuardrailBlock }>('POST', '/v1/paper/cashout/quote', { marketId, outcomeIndex })
+  /** Closing a position also takes the literal 'tap'. */
+  cashoutConfirm = (quoteId: string, confirmation: 'tap') =>
+    this.req<{ sale: CashoutResult } | { block: GuardrailBlock }>('POST', '/v1/paper/cashout/confirm', { quoteId, confirmation })
   portfolio = () => this.req<PortfolioSummary>('GET', '/v1/portfolio')
   settings = () => this.req<{ settings: UserSettings }>('GET', '/v1/settings')
   saveSettings = (patch: Partial<UserSettings>) => this.req<{ settings: UserSettings; handleResolved: boolean | null }>('PUT', '/v1/settings', patch)
@@ -120,10 +139,11 @@ export class Api {
   }
 
   /** Live updates via Server-Sent Events (EventSource reconnects automatically). */
-  stream(marketIds: string[], onUpdate: (u: LiveUpdate) => void): () => void {
+  stream(marketIds: string[], onUpdate: (u: LiveUpdate) => void, onUser?: (e: UserEvent) => void): () => void {
     const q = new URLSearchParams({ markets: marketIds.join(','), token: this.token ?? '' })
     const es = new EventSource(`${this.base}/v1/stream?${q}`)
     es.addEventListener('update', (e) => onUpdate(JSON.parse((e as MessageEvent).data) as LiveUpdate))
+    es.addEventListener('user', (e) => onUser?.(JSON.parse((e as MessageEvent).data) as UserEvent))
     return () => es.close()
   }
 }

@@ -113,6 +113,19 @@ export interface Card {
   /** Exactly one fact: live score/clock or 1h move. */
   fact: string
   reason: RankReason
+  /** The user's open PAPER position on this market, if any (tap → cash out). */
+  position?: CardPosition | null
+}
+
+/** Open paper bets on one outcome of a market, added up. Value = shares × current price. */
+export interface CardPosition {
+  outcomeIndex: number
+  outcomeLabel: string
+  stake: number
+  shares: number
+  /** Stake-weighted average entry price (0..1). */
+  avgPrice: number
+  bets: number
 }
 
 export interface CurvePoint {
@@ -138,6 +151,7 @@ export type Intent =
   | { type: 'next' }
   | { type: 'back' }
   | { type: 'share' }
+  | { type: 'cashout' }
   | { type: 'unknown' }
 
 export interface PaperQuote {
@@ -153,6 +167,38 @@ export interface PaperQuote {
   expiresAt: number
 }
 
+/** Closing an open paper position at the current price (sell the paper shares). */
+export interface CashoutQuote {
+  quoteId: string
+  marketId: string
+  outcomeIndex: number
+  outcomeLabel: string
+  title: string
+  stake: number
+  shares: number
+  avgPrice: number
+  /** Current price the paper shares are sold at. */
+  price: number
+  /** Paper dollars returned now. */
+  value: number
+  pnl: number
+  expiresAt: number
+}
+
+export interface CashoutResult {
+  marketId: string
+  outcomeIndex: number
+  outcomeLabel: string
+  title: string
+  stake: number
+  avgPrice: number
+  price: number
+  value: number
+  pnl: number
+  betIds: string[]
+  closedAt: number
+}
+
 export interface PaperBet {
   id: string
   marketId: string
@@ -166,9 +212,13 @@ export interface PaperBet {
   shares: number
   placedAt: number
   source: 'tap' | 'voice'
-  status: 'open' | 'won' | 'lost' | 'void'
-  /** Mark-to-market value in paper dollars (open bets) or settlement value. */
+  /** open → won / lost (market resolved) or sold (cashed out early). */
+  status: 'open' | 'won' | 'lost' | 'void' | 'sold'
+  /** Mark-to-market value in paper dollars (open bets), settlement or cash-out value. */
   value: number
+  closedAt?: number | null
+  /** Price the position was closed at (cash-out or settlement). */
+  closePrice?: number | null
 }
 
 export interface WalletPosition {
@@ -217,6 +267,9 @@ export interface PortfolioSummary {
   bets: PaperBet[]
 }
 
+/** Pushed to one user's live stream (never to anyone else). */
+export type UserEvent = { type: 'settled'; bet: PaperBet }
+
 export interface LaunchPayload {
   mode: 'live' | 'signal'
   cards: Card[]
@@ -233,6 +286,7 @@ export type GuardrailCode =
   | 'PRICE_MOVED'
   | 'NO_CONFIRM'
   | 'UNKNOWN_QUOTE'
+  | 'NO_POSITION'
 
 export interface GuardrailBlock {
   ok: false

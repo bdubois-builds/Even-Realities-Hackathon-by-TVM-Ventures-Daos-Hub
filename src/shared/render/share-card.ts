@@ -46,6 +46,14 @@ export function betCardImage(bet: PaperBet, title: string, fact: string): Gray4 
   return c
 }
 
+/** A closed paper bet (cashed out, won or lost): the P/L big, and what it returned at which price. */
+export function resultCardImage(title: string, r: { label: string; stake: number; entry: number; exit: number; value: number; pnl: number }, fact: string): Gray4 {
+  const c = frame(title, 'PAPER', fact || `${money(r.stake)} on ${r.label} at ${cents(r.entry)}`, 'ODDSUP ON EVEN G2 · PAPER TRADING · NOT FINANCIAL ADVICE')
+  c.blit(pnlScene(r.pnl, `${money(r.stake)} on ${r.label}`), 0, 48)
+  c.blit(quoteScene(r.exit, r.value, 'RETURNED'), 288, 48)
+  return c
+}
+
 export function portfolioCardImage(p: PortfolioSummary): Gray4 {
   const pnl = p.paper.openValue - p.paper.openStake + p.paper.realizedPnl
   const c = frame('Paper portfolio', 'PAPER', `${p.paper.openCount} open · ${money(p.paper.openStake)} staked`, 'ODDSUP ON EVEN G2 · PAPER TRADING · NOT FINANCIAL ADVICE')

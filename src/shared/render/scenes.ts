@@ -178,13 +178,13 @@ export function stakeScene(stake: number, label: string): Gray4 {
   return c
 }
 
-export function quoteScene(price: number, payout: number): Gray4 {
+export function quoteScene(price: number, payout: number, label = 'PAYS IF RIGHT'): Gray4 {
   const c = new Gray4(IMG_W, IMG_H)
   // price pill
   const priceText = cents(price)
   c.roundRect(14, 14, 128, 58, 29, 4, 2)
   drawText(c, priceText, 34, 26, { size: 34, weight: 2.8, tracking: 2, level: 15 })
-  drawText(c, 'PAYS IF RIGHT', 16, 84, { size: 11, weight: 1.15, tracking: 3, level: 9 })
+  drawText(c, label, 16, 84, { size: 11, weight: 1.15, tracking: 3, level: 9 })
   drawText(c, money(payout, { cents: true }), 16, 104, { size: 26, weight: 2.3, tracking: 2, level: 15 })
   return c
 }
@@ -229,6 +229,51 @@ export function pnlScene(pnl: number, label: string): Gray4 {
   drawText(c, text, 14, 22, { size, weight: size / 15, tracking: 2, level: 15 })
   c.glow(3, 0.45)
   drawText(c, label.toUpperCase(), 16, 116, { size: 14, weight: 1.4, tracking: 3.4, level: 12 })
+  return c
+}
+
+/** Centred P/L for result screens (cashed out, won, lost). */
+export function resultScene(pnl: number, pulse: number): Gray4 {
+  const c = new Gray4(IMG_W, IMG_H)
+  const sign = pnl > 0.004 ? '+' : pnl < -0.004 ? '-' : ''
+  const text = `${sign}$${Math.abs(pnl).toFixed(2)}`
+  let size = 58
+  while (size > 28 && measureText(text, { size, weight: size / 15, tracking: 2 }) > IMG_W - 28) size -= 4
+  const w = measureText(text, { size, weight: size / 15, tracking: 2 })
+  drawText(c, text, (IMG_W - w) / 2, 34, { size, weight: size / 15, tracking: 2, level: 15 })
+  c.glow(3, 0.5)
+  // An underline that widens once: a calm "done" beat.
+  const half = pulse ? 96 : 54
+  c.capsule(IMG_W / 2 - half, 124, IMG_W / 2 + half, 124, 1.4, pnl >= 0 ? 12 : 6)
+  return c
+}
+
+/**
+ * Big-moment frame shown in the curve slot for a few seconds ("GOAL", "FINAL"):
+ * one word, rays around it, and the line that matters underneath.
+ */
+export function burstScene(word: string, sub: string, phase: number): Gray4 {
+  const c = new Gray4(IMG_W, IMG_H)
+  const cx = IMG_W / 2
+  const cy = 56
+  const rays = 14
+  for (let i = 0; i < rays; i++) {
+    const a = ((i + (phase ? 0.5 : 0)) / rays) * Math.PI * 2
+    const r0 = phase ? 122 : 108
+    const r1 = phase ? 150 : 132
+    c.capsule(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0 * 0.5, cx + Math.cos(a) * r1, cy + Math.sin(a) * r1 * 0.5, 1.5, phase ? 6 : 9)
+  }
+  const text = word.toUpperCase()
+  let size = 56
+  while (size > 26 && measureText(text, { size, weight: size / 14, tracking: 4 }) > 196) size -= 4
+  const w = measureText(text, { size, weight: size / 14, tracking: 4 })
+  drawText(c, text, cx - w / 2, cy - size / 2, { size, weight: size / 14, tracking: 4, level: 15 })
+  c.glow(3, 0.55)
+  const label = sub.toUpperCase()
+  let s2 = 17
+  while (s2 > 10 && measureText(label, { size: s2, weight: 1.5, tracking: 3 }) > IMG_W - 16) s2--
+  const w2 = measureText(label, { size: s2, weight: 1.5, tracking: 3 })
+  drawText(c, label, cx - w2 / 2, 118, { size: s2, weight: 1.5, tracking: 3, level: 13 })
   return c
 }
 

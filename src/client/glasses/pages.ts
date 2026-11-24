@@ -1,10 +1,10 @@
 import { cents, money } from '../../shared/format'
 import { CHIP_BOX, CURVE_BOX, FACT_BOX, FACT_MAX_PX, FOOT_BOX, FULL_MAX_PX, HERO_BOX, PAD, SCREEN_H, SCREEN_W, TITLE_BOX, TITLE_MAX_PX } from '../../shared/layout'
 import type { Gray4 } from '../../shared/render/canvas'
-import { barsScene, blockedScene, curveScene, heroScene, micScene, pnlScene, quoteScene, receiptScene, stakeScene } from '../../shared/render/scenes'
+import { barsScene, blockedScene, burstScene, curveScene, heroScene, micScene, pnlScene, quoteScene, receiptScene, resultScene, stakeScene } from '../../shared/render/scenes'
 import { fitFirst, fits, textWidth, wordFit } from '../../shared/title'
 import { TOPIC_LABEL } from '../../shared/topics'
-import type { Card, GuardrailBlock, PaperBet, PaperQuote, PortfolioSummary, Topic } from '../../shared/types'
+import type { Card, CashoutQuote, GuardrailBlock, PaperBet, PaperQuote, PortfolioSummary, Topic } from '../../shared/types'
 import { TOPICS } from '../../shared/types'
 import type { ImageFrame, Page } from './display'
 import type { MenuItem, TextSpec } from './host'
@@ -95,6 +95,30 @@ export interface CardView {
   highlight: string | null
   delta: number | null
   root: boolean
+  /** Big moment (goal, final): replaces the curve for a few seconds. */
+  burst?: { word: string; sub: string; phase: number } | null
+}
+
+/** Paper dollars the open position is up or down right now. */
+export function positionPnl(c: Card): number | null {
+  const pos = c.position
+  if (!pos) return null
+  const price = c.market.outcomes[pos.outcomeIndex]?.price
+  return price == null ? null : Math.round((pos.shares * price - pos.stake) * 100) / 100
+}
+
+/** "▲$10.77" / "▼$3.20": the firmware font has the triangles, and they read faster than a sign. */
+export function signedMoney(v: number): string {
+  return `${v >= 0 ? G.up : G.down}${money(Math.abs(v), { cents: true })}`
+}
+
+/** With an open paper bet, the one fact becomes "score · how you're doing". */
+export function cardFact(c: Card): string {
+  const pnl = positionPnl(c)
+  if (pnl == null) return c.fact
+  const mine = `You ${signedMoney(pnl)}`
+  const both = c.fact ? `${c.fact} · ${mine}` : mine
+  return fits(both, FACT_MAX_PX) ? both : mine
 }
 
 export function cardPage(v: CardView): Page {
@@ -102,25 +126,33 @@ export function cardPage(v: CardView): Page {
   const m = c.market
   const p = m.outcomes[c.focus]?.price ?? 0
   const chipText = c.kind === 'live' && m.live ? '● LIVE' : m.ended ? 'FINAL' : c.kind === 'answer' ? 'ASK' : 'TREND'
-  const hints = `${G.tap} Bet   ${G.down} Next   ${G.up} ${v.root && v.index === 0 ? 'Menu' : 'Back'}`
+  // Holding a paper bet here? Then the tap closes it (after one confirm), instead of opening another.
+  const hints = `${G.tap} ${c.position ? 'Cash out' : 'Bet'}   ${G.down} Next   ${G.up} ${v.root && v.index === 0 ? 'Menu' : 'Back'}`
   const split = m.kind === 'moneyline' ? m.outcomes.map((o) => o.price) : undefined
   const heroKey = `${m.icon}|${Math.round(p * 100)}|${c.heroLabel}|${v.delta != null ? Math.round(v.delta * 100) : ''}|${split?.map((x) => Math.round(x * 50)).join(',') ?? ''}`
   const curveKey = `${v.curve.length}|${v.curve.slice(-3).join(',')}|${v.pulse}`
+  const curve = v.burst
+    ? img(ID.curve, 'curve', CURVE_BOX, burstScene(v.burst.word, v.burst.sub, v.burst.phase), `burst|${v.burst.word}|${v.burst.sub}|${v.burst.phase}`, 3)
+    : img(ID.curve, 'curve', CURVE_BOX, curveScene({ points: v.curve, pulse: v.pulse }), curveKey, 3)
   return {
     layout: 'card',
     texts: [
       evt(),
       title(c.title),
       chip(chipText, Boolean(v.highlight)),
-      fact(v.highlight ?? c.fact, v.highlight ? 4 : 3),
+      fact(v.highlight ?? cardFact(c), v.highlight ? 4 : 3),
       foot(spread(hints, pageDots(v.index, v.total), FULL_MAX_PX)),
     ],
-    images: [
-      img(ID.hero, 'hero', HERO_BOX, heroScene({ p, label: c.heroLabel, icon: m.icon, delta: v.delta, split, focus: c.focus }), heroKey, 2),
-      img(ID.curve, 'curve', CURVE_BOX, curveScene({ points: v.curve, pulse: v.pulse }), curveKey, 3),
-    ],
+    images: [img(ID.hero, 'hero', HERO_BOX, heroScene({ p, label: c.heroLabel, icon: m.icon, delta: v.delta, split, focus: c.focus }), heroKey, 2), curve],
     menu: MENU_ITEMS,
   }
+}
+
+/** Split a highlight such as "Goal PSG 1–1" into the burst word and its line. */
+export function burstFor(highlight: string): { word: string; sub: string } | null {
+  const m = highlight.match(/^(Goal|Touchdown|Final)\b\s*(.*)$/)
+  if (!m) return null
+  return { word: m[1] === 'Touchdown' ? 'TD' : m[1]!, sub: m[2] || '' }
 }
 
 export const STAKES = [5, 10, 25, 50]
@@ -168,6 +200,52 @@ export function receiptPage(b: PaperBet, pulse: number, share: ShareState = 'off
       foot(share === 'ready' ? `${G.tap} Done   ${G.down} Share to Telegram` : `${G.tap} Done`),
     ],
     images: [img(ID.center, 'center', CENTER_BOX, receiptScene(pulse), `receipt|${pulse}`, 2)],
+    menu: MENU_ITEMS,
+  }
+}
+
+/** Cash-out confirm: what you get if you close the paper position now. One tap closes it. */
+export function positionPage(q: CashoutQuote, note: string | null): Page {
+  return {
+    layout: 'confirm',
+    texts: [
+      evt(),
+      title(fitFirst([`Cash out ${q.outcomeLabel}?`, 'Cash out?'], TITLE_MAX_PX)),
+      chip('PAPER', true),
+      fact(note ?? `${money(q.stake)} at ${cents(q.avgPrice)} → ${cents(q.price)} now`, note ? 4 : 3),
+      foot(`${G.tap} Cash out   ${G.down} Bet more   ${G.double} Back`),
+    ],
+    images: [
+      img(ID.hero, 'hero', HERO_BOX, pnlScene(q.pnl, 'Paper P/L'), `pos|${q.pnl.toFixed(2)}`, 2),
+      img(ID.curve, 'curve', CURVE_BOX, quoteScene(q.price, q.value, 'YOU GET NOW'), `cash|${q.price}|${q.value}`, 3),
+    ],
+    menu: MENU_ITEMS,
+  }
+}
+
+export interface ResultView {
+  /** "Cashed out" · "Paper bet won" · "Paper bet lost" */
+  head: string
+  pnl: number
+  detail: string
+  pulse: number
+  share: ShareState
+  shareNote: string | null
+}
+
+/** The closing beat of a paper bet: the amount, big and centred. */
+export function resultPage(v: ResultView): Page {
+  const detail = v.share === 'sending' ? 'Sharing to Telegram…' : v.share === 'done' || v.share === 'failed' ? (v.shareNote ?? '') : v.detail
+  return {
+    layout: 'center',
+    texts: [
+      evt(),
+      title(v.head),
+      chip('PAPER', true),
+      fact(centered(detail, FACT_MAX_PX), v.share === 'done' ? 4 : 3),
+      foot(v.share === 'ready' ? `${G.tap} Done   ${G.down} Share to Telegram` : `${G.tap} Done`),
+    ],
+    images: [img(ID.center, 'center', CENTER_BOX, resultScene(v.pnl, v.pulse), `result|${v.pnl.toFixed(2)}|${v.pulse}`, 2)],
     menu: MENU_ITEMS,
   }
 }

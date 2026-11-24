@@ -273,7 +273,7 @@ export class PhoneUi {
     const rows = p.bets
       .map((b) => {
         const d = b.value - b.stake
-        return `<div class="row"><div><div class="t">${esc(b.outcomeLabel)} · ${esc(b.title)}</div><div class="s">${money(b.stake)} at ${cents(b.price)} · ${b.source === 'voice' ? 'voice' : 'tap'} · ${new Date(b.placedAt).toUTCString().slice(17, 22)} UTC · ${b.status}</div></div><div class="v ${d >= 0 ? 'up' : 'down'}">${signedMoney(d)}</div></div>`
+        return `<div class="row"><div><div class="t">${esc(b.outcomeLabel)} · ${esc(b.title)}</div><div class="s">${money(b.stake)} at ${cents(b.price)} · ${b.source === 'voice' ? 'voice' : 'tap'} · ${new Date(b.placedAt).toUTCString().slice(17, 22)} UTC · ${b.status === "sold" ? `cashed out at ${cents(b.closePrice ?? b.price)}` : b.status}</div></div><div class="v ${d >= 0 ? 'up' : 'down'}">${signedMoney(d)}</div></div>`
       })
       .join('')
     this.root.querySelector('#ledger')!.innerHTML = rows || '<div class="empty">No paper bets yet. Tap a card on your glasses, or say “bet ten on …”.</div>'

@@ -1,12 +1,14 @@
 import { changeFor, factFor } from '../../shared/cards'
 import { STAKE_STEPS, nearestStakeIndex } from '../../shared/guardrails'
-import type { Card, GuardrailBlock, LiveUpdate, Market, PaperBet, PaperQuote, PortfolioSummary, Topic } from '../../shared/types'
+import { cents, money } from '../../shared/format'
+import type { Card, CashoutQuote, GuardrailBlock, LiveUpdate, Market, PaperBet, PaperQuote, PortfolioSummary, Topic, UserEvent } from '../../shared/types'
 import type { Api, VoiceAction, VoiceResult } from '../api'
 import type { Display, Page } from './display'
 import type { GlassesHost } from './host'
 import { toGesture, type Gesture } from './input'
 import {
   blockedPage,
+  burstFor,
   cardPage,
   confirmPage,
   listeningPage,
@@ -15,7 +17,9 @@ import {
   MENU_ITEMS,
   messagePage,
   portfolioPage,
+  positionPage,
   receiptPage,
+  resultPage,
   topicsPage,
   type ShareState,
 } from './pages'
@@ -31,6 +35,10 @@ export type Screen =
   | { name: 'portfolio'; data: PortfolioSummary }
   | { name: 'confirm'; quote: PaperQuote; card: Card; note: string | null; busy: boolean; source: 'tap' | 'voice' }
   | { name: 'receipt'; bet: PaperBet; pulse: number; share: ShareState; shareNote: string | null }
+  /** Cash-out confirm for the open paper position on `card`. */
+  | { name: 'position'; quote: CashoutQuote; card: Card; note: string | null; busy: boolean }
+  /** A paper bet closed: cashed out, won or lost. */
+  | { name: 'result'; head: string; pnl: number; detail: string; betId: string | null; pulse: number; share: ShareState; shareNote: string | null }
   | { name: 'blocked'; block: GuardrailBlock; until: number | null; total: number }
   | { name: 'listening'; hold: boolean; startedAt: number; phase: 'listening' | 'thinking'; echo: string | null }
   | { name: 'message'; head: string; detail: string }
@@ -38,11 +46,16 @@ export type Screen =
 export interface ControllerEvents {
   onScreen?: (s: Screen, stack: Screen[]) => void
   onBet?: (b: PaperBet) => void
+  /** The paper ledger changed some other way (cash-out, settlement). */
+  onLedger?: () => void
   onVoice?: (r: VoiceResult) => void
 }
 
 const HIGHLIGHT_MS = 4500
 const CURVE_MIN_REDRAW_MS = 3000
+/** How long a goal / final takes over the curve, and when its rays move once. */
+const BURST_MS = 3200
+const BURST_PHASE_MS = 900
 
 export class Controller {
   private stack: Screen[] = [{ name: 'loading' }]
@@ -53,6 +66,7 @@ export class Controller {
   private pulse = new Map<string, number>()
   private baseline = new Map<string, number>()
   private highlight = new Map<string, { text: string; until: number }>()
+  private burst = new Map<string, { word: string; sub: string; at: number }>()
   private moved = new Set<string>()
   private closeStream: (() => void) | null = null
   private streamKey = ''
@@ -112,7 +126,7 @@ export class Controller {
   setTelegramLinked(on: boolean): void {
     this.telegramLinked = on
     const t = this.top
-    if (t.name === 'receipt' && t.share === 'off' && on) {
+    if ((t.name === 'receipt' || t.name === 'result') && t.share === 'off' && on) {
       t.share = 'ready'
       void this.render()
     }
@@ -120,10 +134,10 @@ export class Controller {
 
   private async shareReceipt(): Promise<void> {
     const s = this.top
-    if (s.name !== 'receipt' || s.share !== 'ready') return
+    if ((s.name !== 'receipt' && s.name !== 'result') || s.share !== 'ready') return
     s.share = 'sending'
     await this.render()
-    const r = await this.api.telegramShare(s.bet.id).catch(() => null)
+    const r = await this.api.telegramShare(s.name === 'receipt' ? s.bet.id : (s.betId ?? undefined)).catch(() => null)
     if (this.top !== s) return
     s.share = r?.ok ? 'done' : 'failed'
     s.shareNote = r?.ok ? `Shared to ${r.target ?? 'Telegram'}` : (r?.message ?? 'Share failed')
@@ -175,8 +189,17 @@ export class Controller {
       case 'cards':
         if (g.kind === 'down') return this.moveCard(1)
         if (g.kind === 'up') return s.index === 0 ? this.push({ name: 'menu' }) : this.moveCard(-1)
-        if (g.kind === 'tap') return this.betFromCard()
+        if (g.kind === 'tap') return s.cards[s.index]?.position ? this.openPosition() : this.betFromCard()
         if (g.kind === 'double') return this.back()
+        return
+      case 'position':
+        if (g.kind === 'tap') return this.confirmCashout()
+        if (g.kind === 'down') return this.betMore()
+        if (g.kind === 'double') return this.back()
+        return
+      case 'result':
+        if (g.kind === 'down' && s.share === 'ready') return this.shareReceipt()
+        if (g.kind === 'tap' || g.kind === 'double') return this.back()
         return
       case 'menu':
         if (g.kind === 'select') return this.openMenuItem(MENU_ITEMS[g.index]?.id ?? 2, true)
@@ -301,7 +324,7 @@ export class Controller {
     for (let i = this.stack.length - 1; i >= 0; i--) {
       const s = this.stack[i]!
       if (s.name === 'cards') return s.cards[s.index] ?? null
-      if (s.name === 'confirm') return s.card
+      if (s.name === 'confirm' || s.name === 'position') return s.card
     }
     return null
   }
@@ -359,15 +382,118 @@ export class Controller {
     }
     console.log(`[oddsup] paper bet placed stake=${r.bet.stake} outcome="${r.bet.outcomeLabel}" price=${r.bet.price}`)
     this.events.onBet?.(r.bet)
-    await this.refreshTelegram()
-    await this.replaceTop({ name: 'receipt', bet: r.bet, pulse: 0, share: this.telegramLinked ? 'ready' : 'off', shareNote: null })
+    await Promise.all([this.refreshTelegram(), this.refreshPosition(r.bet.marketId)])
+    const receipt: Screen = { name: 'receipt', bet: r.bet, pulse: 0, share: this.telegramLinked ? 'ready' : 'off', shareNote: null }
+    // If the wearer backed out while the confirm was in flight, the bet still happened: show it.
+    await (this.top === s ? this.replaceTop(receipt) : this.push(receipt))
+    this.pulseLater()
+  }
+
+  /** One extra frame ~0.7 s after a receipt/result appears (ring or underline widens once). */
+  private pulseLater(): void {
     this.later(() => {
       const t = this.top
-      if (t.name === 'receipt') {
+      if ((t.name === 'receipt' || t.name === 'result') && !t.pulse) {
         t.pulse = 1
         void this.render()
       }
     }, 700)
+  }
+
+  // ------------------------------------------------------------------ cash out
+  /** Re-read the user's paper position on a market into every card that shows it. */
+  private async refreshPosition(marketId: string): Promise<void> {
+    const cards: Card[] = []
+    for (const s of this.stack) if (s.name === 'cards') for (const c of s.cards) if (c.market.id === marketId) cards.push(c)
+    if (!cards.length) return
+    const fresh = await this.api
+      .card(marketId, cards[0]!.focus)
+      .then((r) => r.card)
+      .catch(() => null)
+    if (fresh) for (const c of cards) c.position = fresh.position ?? null
+  }
+
+  /** Tap on a card where you hold a paper bet: what closing it now would return. */
+  private async openPosition(card = this.currentCard()): Promise<void> {
+    if (!card) return
+    const r = await this.api.cashoutQuote(card.market.id, card.position?.outcomeIndex).catch(() => null)
+    if (!r) return this.push({ name: 'message', head: 'Offline', detail: 'Could not quote' })
+    if ('block' in r) {
+      // The position is gone (settled or closed elsewhere): drop the stale marker and say so.
+      card.position = null
+      return this.push({ name: 'message', head: r.block.message, detail: 'Nothing was changed' })
+    }
+    await this.push({ name: 'position', quote: r.quote, card, note: null, busy: false })
+  }
+
+  /** "▼ Bet more" on the cash-out screen: swap it for the regular bet confirm. */
+  private async betMore(): Promise<void> {
+    const s = this.top
+    if (s.name !== 'position' || s.busy) return
+    const r = await this.api.quote(s.quote.marketId, s.quote.outcomeIndex, this.defaultStake, 'tap').catch(() => null)
+    if (this.top !== s) return
+    if (!r) return this.replaceTop({ name: 'message', head: 'Offline', detail: 'Could not quote' })
+    if ('block' in r) return this.replaceTop(this.blockedScreen(r.block))
+    await this.replaceTop({ name: 'confirm', quote: r.quote, card: s.card, note: null, busy: false, source: 'tap' })
+  }
+
+  /** The ONLY path that closes a paper bet early: an explicit tap on the cash-out screen. */
+  private async confirmCashout(): Promise<void> {
+    const s = this.top
+    if (s.name !== 'position' || s.busy) return
+    s.busy = true
+    const r = await this.api.cashoutConfirm(s.quote.quoteId, 'tap').catch(() => null)
+    s.busy = false
+    if (!r) return this.top === s ? this.replaceTop({ name: 'message', head: 'Offline', detail: 'Not cashed out' }) : undefined
+    if ('block' in r) {
+      console.log(`[oddsup] cashout blocked code=${r.block.code}`)
+      if (r.block.code === 'PRICE_MOVED' || r.block.code === 'QUOTE_EXPIRED') {
+        const q = await this.api.cashoutQuote(s.quote.marketId, s.quote.outcomeIndex).catch(() => null)
+        if (q && 'quote' in q) {
+          s.quote = q.quote
+          s.note = `${r.block.message} · tap again`
+          return this.top === s ? this.render() : undefined
+        }
+      }
+      return this.top === s ? this.replaceTop({ name: 'message', head: r.block.message, detail: 'Nothing was changed' }) : undefined
+    }
+    const sale = r.sale
+    console.log(`[oddsup] cashed out stake=${sale.stake} value=${sale.value} pnl=${sale.pnl} outcome="${sale.outcomeLabel}"`)
+    this.events.onLedger?.()
+    await Promise.all([this.refreshTelegram(), this.refreshPosition(sale.marketId)])
+    const done: Screen = {
+      name: 'result',
+      head: 'Cashed out',
+      pnl: sale.pnl,
+      detail: `${money(sale.stake)} on ${sale.outcomeLabel} → ${money(sale.value, { cents: true })}`,
+      betId: sale.betIds[0] ?? null,
+      pulse: 0,
+      share: this.telegramLinked ? 'ready' : 'off',
+      shareNote: null,
+    }
+    await (this.top === s ? this.replaceTop(done) : this.push(done))
+    this.pulseLater()
+  }
+
+  /** The stream says one of this wearer's paper bets settled: show the result once. */
+  private onUserEvent(e: UserEvent): void {
+    if (e.type !== 'settled' || !this.foreground) return
+    const b = e.bet
+    console.log(`[oddsup] paper bet settled status=${b.status} pnl=${(b.value - b.stake).toFixed(2)}`)
+    this.events.onLedger?.()
+    for (const s of this.stack) if (s.name === 'cards') for (const c of s.cards) if (c.market.id === b.marketId) c.position = null
+    // Never interrupt speaking or a confirm in progress; the portfolio has it either way.
+    if (this.top.name === 'listening' || this.top.name === 'confirm' || this.top.name === 'position') return
+    void this.push({
+      name: 'result',
+      head: b.status === 'won' ? 'Paper bet won' : 'Paper bet lost',
+      pnl: Math.round((b.value - b.stake) * 100) / 100,
+      detail: `${money(b.stake)} on ${b.outcomeLabel} at ${cents(b.price)}`,
+      betId: b.id,
+      pulse: 0,
+      share: this.telegramLinked ? 'ready' : 'off',
+      shareNote: null,
+    }).then(() => this.pulseLater())
   }
 
   // ------------------------------------------------------------------ voice
@@ -447,9 +573,13 @@ export class Controller {
         return this.render()
       case 'back':
         return this.render()
+      case 'cashout':
+        // Voice only opens the cash-out screen; closing the bet still takes one tap.
+        this.trackCard(a.card)
+        return this.push({ name: 'position', quote: a.quote, card: a.card, note: null, busy: false })
       case 'share': {
         const t = this.top
-        if (t.name === 'receipt') {
+        if (t.name === 'receipt' || t.name === 'result') {
           t.share = a.ok ? 'done' : 'failed'
           t.shareNote = a.ok ? `Shared to ${a.target ?? 'Telegram'}` : a.message
           return this.render()
@@ -470,7 +600,7 @@ export class Controller {
     const ids = new Set<string>()
     for (const s of this.stack) {
       if (s.name === 'cards') for (const c of s.cards) ids.add(c.market.id)
-      if (s.name === 'confirm') ids.add(s.card.market.id)
+      if (s.name === 'confirm' || s.name === 'position') ids.add(s.card.market.id)
     }
     return [...ids].sort()
   }
@@ -483,21 +613,26 @@ export class Controller {
     this.closeStream = null
     this.streamKey = key
     if (!ids.length || !this.foreground) return
-    this.closeStream = this.api.stream(ids, (u) => this.onUpdate(u))
+    this.closeStream = this.api.stream(
+      ids,
+      (u) => this.onUpdate(u),
+      (e) => this.onUserEvent(e),
+    )
   }
 
   onUpdate(u: LiveUpdate): void {
-    let touched = false
+    // One market object can sit in several screens (a card and its confirm): update each once.
+    const seen = new Set<Card>()
     for (const s of this.stack) {
-      const cards = s.name === 'cards' ? s.cards : s.name === 'confirm' ? [s.card] : []
+      const cards = s.name === 'cards' ? s.cards : s.name === 'confirm' || s.name === 'position' ? [s.card] : []
       for (const c of cards) {
-        if (c.market.id !== u.marketId) continue
+        if (c.market.id !== u.marketId || seen.has(c)) continue
+        seen.add(c)
         applyUpdate(c.market, u)
         c.fact = factFor(c.market, c.market.game, c.market.change1h, c.focus)
-        touched = true
       }
     }
-    if (!touched) return
+    if (!seen.size) return
     if (u.prices) {
       this.moved.add(u.marketId)
       const card = this.findCard(u.marketId)
@@ -514,15 +649,39 @@ export class Controller {
       this.highlight.set(u.marketId, { text: u.highlight, until: this.now() + HIGHLIGHT_MS })
       this.later(() => void this.render(), HIGHLIGHT_MS + 50)
       console.log(`[oddsup] highlight market=${u.marketId} "${u.highlight}"`)
+      // A goal or the final whistle takes over the curve for a moment (two frames, then back).
+      const b = burstFor(u.highlight)
+      if (b) {
+        this.burst.set(u.marketId, { ...b, at: this.now() })
+        this.later(() => void this.renderIfShowing(u.marketId), BURST_PHASE_MS)
+        this.later(() => void this.renderIfShowing(u.marketId), BURST_MS + 50)
+      }
     }
+    const top = this.top
+    if (top.name === 'position' && top.card.market.id === u.marketId && u.prices) return void this.requote(top)
     const cur = this.currentCard()
-    if (cur?.market.id === u.marketId && (this.top.name === 'cards' || this.top.name === 'confirm')) void this.render()
+    if (cur?.market.id === u.marketId && (top.name === 'cards' || top.name === 'confirm')) void this.render()
+  }
+
+  private async renderIfShowing(marketId: string): Promise<void> {
+    if (this.top.name === 'cards' && this.currentCard()?.market.id === marketId) await this.render()
+  }
+
+  /** The cash-out screen follows the live price (at most one request in flight). */
+  private async requote(s: Extract<Screen, { name: 'position' }>): Promise<void> {
+    if (s.busy) return
+    s.busy = true
+    const q = await this.api.cashoutQuote(s.quote.marketId, s.quote.outcomeIndex).catch(() => null)
+    s.busy = false
+    if (this.top !== s || !q || !('quote' in q)) return
+    s.quote = q.quote
+    await this.render()
   }
 
   private findCard(marketId: string): Card | null {
     for (const s of this.stack) {
       if (s.name === 'cards') for (const c of s.cards) if (c.market.id === marketId) return c
-      if (s.name === 'confirm' && s.card.market.id === marketId) return s.card
+      if ((s.name === 'confirm' || s.name === 'position') && s.card.market.id === marketId) return s.card
     }
     return null
   }
@@ -622,6 +781,8 @@ export class Controller {
         const base = this.baseline.get(id)
         // Live cards show the move since you started watching; signal/answer cards already state the 1h move in their fact.
         const delta = c.market.game ? (this.moved.has(id) && base != null ? price - base : changeFor(c.market, c.focus)) : null
+        const b = this.burst.get(id)
+        const burst = b && now - b.at < BURST_MS ? { word: b.word, sub: b.sub, phase: now - b.at >= BURST_PHASE_MS ? 1 : 0 } : null
         return cardPage({
           card: c,
           index: s.index,
@@ -631,8 +792,13 @@ export class Controller {
           highlight: hl && hl.until > now ? hl.text : null,
           delta,
           root: this.stack[0] === s,
+          burst,
         })
       }
+      case 'position':
+        return positionPage(s.quote, s.note)
+      case 'result':
+        return resultPage({ head: s.head, pnl: s.pnl, detail: s.detail, pulse: s.pulse, share: s.share, shareNote: s.shareNote })
       case 'menu':
         return menuPage()
       case 'topics':

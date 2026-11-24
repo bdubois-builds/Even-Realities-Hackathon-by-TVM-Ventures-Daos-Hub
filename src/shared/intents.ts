@@ -178,6 +178,9 @@ export function parseIntent(raw: string): Intent {
   const t = wordsToNumbers(normalize(raw))
   if (!t) return { type: 'unknown' }
 
+  // "cash out", "sell it", "close my bet", "take profit" → close the open paper position (still one tap to confirm).
+  if (/\b(cash(?:ing)? ?(?:me )?out|sell(?: it| my bet| my position| everything| now)?|close (?:my|the|this) (?:bet|position)|take (?:my |the )?profits?)\b/.test(t) && !/\bsell ?out\b/.test(t))
+    return { type: 'cashout' }
   if (/^(?:go\s+)?back$|\b(go back|never ?mind|cancel|forget it|close this|stop that|exit)\b/.test(t)) return { type: 'back' }
   if (/^(?:next|skip|another|next one|show (?:me )?(?:the )?next(?: one)?|swipe)$|\b(next game|next market|next card|skip (?:it|this))\b/.test(t))
     return { type: 'next' }
@@ -228,6 +231,8 @@ export function describeIntent(i: Intent): string {
       return 'Back'
     case 'share':
       return 'Share to Telegram'
+    case 'cashout':
+      return 'Cash out'
     default:
       return 'Not sure'
   }

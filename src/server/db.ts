@@ -48,7 +48,9 @@ export function openDb(path: string): Db {
       created_at INTEGER NOT NULL,
       expires_at INTEGER NOT NULL,
       source TEXT NOT NULL,
-      used INTEGER NOT NULL DEFAULT 0
+      used INTEGER NOT NULL DEFAULT 0,
+      kind TEXT NOT NULL DEFAULT 'buy',
+      bet_ids TEXT
     );
     CREATE TABLE IF NOT EXISTS paper_bets (
       id TEXT PRIMARY KEY,
@@ -65,7 +67,10 @@ export function openDb(path: string): Db {
       placed_at INTEGER NOT NULL,
       day_key TEXT NOT NULL,
       source TEXT NOT NULL,
-      status TEXT NOT NULL DEFAULT 'open'
+      status TEXT NOT NULL DEFAULT 'open',
+      closed_at INTEGER,
+      close_price REAL,
+      close_value REAL
     );
     CREATE INDEX IF NOT EXISTS bets_user ON paper_bets(user_id, placed_at);
     -- Telegram: only chat/user ids and preferences. Message contents are never stored.
@@ -91,7 +96,18 @@ export function openDb(path: string): Db {
       PRIMARY KEY (user_id, market_id)
     );
   `)
+  // Databases created by an earlier build: add the columns introduced since.
+  addColumn(db, 'quotes', 'kind', "TEXT NOT NULL DEFAULT 'buy'")
+  addColumn(db, 'quotes', 'bet_ids', 'TEXT')
+  addColumn(db, 'paper_bets', 'closed_at', 'INTEGER')
+  addColumn(db, 'paper_bets', 'close_price', 'REAL')
+  addColumn(db, 'paper_bets', 'close_value', 'REAL')
   return db
+}
+
+function addColumn(db: Db, table: string, column: string, ddl: string): void {
+  const cols = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>
+  if (!cols.some((c) => c.name === column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`)
 }
 
 export function resetDb(db: Db): void {

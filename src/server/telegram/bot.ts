@@ -3,8 +3,8 @@ import { deflateSync } from 'node:zlib'
 import { cents, money, pct } from '../../shared/format'
 import type { Gray4 } from '../../shared/render/canvas'
 import { encodePng, levelsToGreenRgba } from '../../shared/render/png'
-import { betCardImage, marketCardImage, portfolioCardImage } from '../../shared/render/share-card'
-import type { Card, LiveUpdate, Market, PaperBet, Topic } from '../../shared/types'
+import { betCardImage, marketCardImage, portfolioCardImage, resultCardImage } from '../../shared/render/share-card'
+import type { Card, LiveUpdate, Market, PaperBet, Topic, UserEvent } from '../../shared/types'
 import type { Clock } from '../clock'
 import type { Db } from '../db'
 import type { LiveHub } from '../live/hub'
@@ -63,6 +63,8 @@ export class TelegramBot {
   private offset = 0
   private polling = false
   private lastAlert = new Map<string, number>()
+  /** user|game → when a "your paper bet won/lost" message went out (it replaces the generic final alert). */
+  private resultSent = new Map<string, number>()
   /** Every outbound message (most recent last) — used by tests and the demo. */
   readonly outbox: Array<{ chatId: string; kind: 'text' | 'photo'; text: string }> = []
 
@@ -79,6 +81,40 @@ export class TelegramBot {
     hub.subscribe((u) => {
       if (u.highlight) void this.alert(u).catch((e) => this.log(`alert failed: ${(e as Error).message}`))
     })
+    service.onUserEvent((userId, e) => void this.onUserEvent(userId, e).catch((err) => this.log(`result failed: ${(err as Error).message}`)))
+  }
+
+  /** A paper bet settled while the glasses were away: the result lands in the owner's private chat. */
+  private async onUserEvent(userId: string, e: UserEvent): Promise<void> {
+    if (e.type !== 'settled') return
+    const l = this.link(userId)
+    if (!l || !l.alerts || this.presence.isWatching(userId)) return
+    const game = this.service.store.gameKey(e.bet.marketId)
+    this.resultSent.set(`${userId}|${game}`, this.clock.now())
+    const market = this.service.store.get(e.bet.marketId)
+    const r = this.resultOf([e.bet])
+    const fact = market ? (await this.service.cardFor(market, 'live', userId)).fact : ''
+    const lead = e.bet.status === 'won' ? '🏆 Your paper bet won' : '❌ Your paper bet lost'
+    await this.sendCard(
+      l.chat_id,
+      resultCardImage(e.bet.status === 'won' ? 'Paper bet won' : 'Paper bet lost', r, fact),
+      `${lead}\n${r.line}\n${[e.bet.title, fact].filter(Boolean).join(' · ')}\n(Paper trading — not real money)`,
+      market ? { inline_keyboard: [[this.polymarketButton(market)]] } : undefined,
+    )
+    this.log('result sent')
+  }
+
+  /** Add up closed paper bets (one cash-out can close several) into the numbers a result card shows. */
+  private resultOf(bets: PaperBet[]): { label: string; stake: number; entry: number; exit: number; value: number; pnl: number; line: string } {
+    const stake = bets.reduce((a, b) => a + b.stake, 0)
+    const shares = bets.reduce((a, b) => a + b.shares, 0)
+    const value = Math.round(bets.reduce((a, b) => a + b.value, 0) * 100) / 100
+    const pnl = Math.round((value - stake) * 100) / 100
+    const entry = shares > 0 ? stake / shares : bets[0]!.price
+    const exit = bets[0]!.closePrice ?? (bets[0]!.status === 'won' ? 1 : 0)
+    const label = bets[0]!.outcomeLabel
+    const line = `${money(stake)} on ${label} at ${cents(entry)} → ${money(value, { cents: true })} (${pnl >= 0 ? '+' : '-'}${money(Math.abs(pnl), { cents: true })})`
+    return { label, stake, entry, exit, value, pnl, line }
   }
 
   private log(line: string): void {
@@ -334,16 +370,33 @@ export class TelegramBot {
         : this.db.prepare('SELECT id FROM paper_bets WHERE user_id = ? ORDER BY placed_at DESC LIMIT 1').get(userId)
     ) as { id: string } | undefined
     if (!row) return { ok: false, target: null, message: 'No paper bet to share' }
-    const bet = (await this.service.portfolio(userId)).bets.find((b) => b.id === row.id) as PaperBet
+    const all = (await this.service.portfolio(userId)).bets
+    const bet = all.find((b) => b.id === row.id)
+    if (!bet) return { ok: false, target: null, message: 'No paper bet to share' }
     const market = this.service.store.get(bet.marketId)
     const title = market?.kind === 'moneyline' ? `${bet.outcomeLabel} to win` : bet.outcomeLabel
     const where = market ? (await this.service.cardFor(market, market.live ? 'live' : 'signal', userId)).fact : ''
     const matchTitle = market ? (await this.service.cardFor(market, 'live', userId)).title : bet.title
     const fact = [matchTitle, where].filter(Boolean).join(' · ')
     const who = l.username ? `@${l.username}` : 'A friend'
+    const target = l.share_chat_id ?? l.chat_id
+    if (bet.status !== 'open') {
+      // A closed bet shares its result: one cash-out may have closed several bets at once.
+      const group = bet.status === 'sold' ? all.filter((b) => b.status === 'sold' && b.marketId === bet.marketId && b.outcomeIndex === bet.outcomeIndex && b.closedAt === bet.closedAt) : [bet]
+      const r = this.resultOf(group)
+      const verb = bet.status === 'sold' ? 'cashed out a PAPER bet' : bet.status === 'won' ? 'won a PAPER bet' : 'lost a PAPER bet'
+      const head = bet.status === 'sold' ? 'Cashed out' : bet.status === 'won' ? 'Paper bet won' : 'Paper bet lost'
+      await this.sendCard(
+        target,
+        resultCardImage(`${head} · ${title}`, r, fact),
+        `${r.pnl >= 0 ? '🟢' : '🔴'} ${who} ${verb} from their Even G2 glasses:\n${r.line}\n${fact}\n(Paper trading — not real money)`,
+        market ? { inline_keyboard: [[this.polymarketButton(market)]] } : undefined,
+      )
+      this.log('shared result')
+      return { ok: true, target: l.share_title ?? 'Telegram', message: `Shared to ${l.share_title ?? 'Telegram'}` }
+    }
     const payout = Math.floor(bet.shares * 100) / 100
     const caption = `🟢 ${who} placed a PAPER bet from their Even G2 glasses:\n${money(bet.stake)} on ${bet.outcomeLabel} at ${cents(bet.price)} — pays ${money(payout, { cents: true })} if right\n${fact}\n(Paper trading — not real money)`
-    const target = l.share_chat_id ?? l.chat_id
     await this.sendCard(target, betCardImage(bet, title, fact), caption, market ? { inline_keyboard: [[this.polymarketButton(market)]] } : undefined)
     this.log('shared bet')
     return { ok: true, target: l.share_title ?? 'Telegram', message: `Shared to ${l.share_title ?? 'Telegram'}` }
@@ -360,12 +413,16 @@ export class TelegramBot {
     // market, but the fan should get a single message.
     const game = this.service.store.gameKey(market.id)
     const moment = momentKey(u.highlight ?? '')
+    // At the final whistle, settle first: owners of a paper bet get "your bet won/lost" instead of the generic final.
+    if (moment === 'final') this.service.settleMarket(market.id)
     const links = this.db.prepare('SELECT * FROM telegram_links WHERE alerts = 1').all() as unknown as LinkRow[]
     const chats = new Set<string>()
     let sent = 0
     for (const l of links) {
       if (chats.has(l.chat_id)) continue
       if (this.presence.isWatching(l.user_id)) continue // the glasses already show it
+      const told = this.resultSent.get(`${l.user_id}|${game}`)
+      if (moment === 'final' && told != null && now - told < STALE_MS) continue
       const muted = this.db.prepare('SELECT MAX(until) AS until FROM telegram_mutes WHERE user_id = ? AND market_id IN (?, ?)').get(l.user_id, game, market.id) as { until: number | null }
       if (muted.until != null && muted.until > now) continue
       // Big moments (goal, final, penalties…) always go out, once each — a swing alert a minute

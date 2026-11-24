@@ -45,6 +45,7 @@ async function main(): Promise<void> {
       phone.toast('Paper bet placed')
       void phone.refresh()
     },
+    onLedger: () => void phone.refresh(),
     onVoice: (r) => phone.toast(`Heard: ${r.echo}`),
   })
   phone.attach(ctl)

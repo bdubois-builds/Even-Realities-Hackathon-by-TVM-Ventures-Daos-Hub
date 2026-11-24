@@ -23,7 +23,7 @@ const SCHEMA = {
     type: 'object',
     additionalProperties: false,
     properties: {
-      type: { type: 'string', enum: ['bet', 'ask', 'live', 'portfolio', 'next', 'back', 'share', 'unknown'] },
+      type: { type: 'string', enum: ['bet', 'ask', 'live', 'portfolio', 'next', 'back', 'share', 'cashout', 'unknown'] },
       stake: { type: ['number', 'null'] },
       outcome: { type: ['string', 'null'] },
       market: { type: ['string', 'null'] },
@@ -35,7 +35,7 @@ const SCHEMA = {
 
 const SYSTEM = `You convert one short spoken command for a Polymarket PAPER-betting app on smart glasses into JSON.
 Types: bet (stake in USD, outcome = team/side/yes/no, market = optional market words), ask (query = what to look up),
-live (list live games), portfolio, next, back, share (post the last paper bet to Telegram), unknown. Never give advice. Output only the JSON object.`
+live (list live games), portfolio, next, back, share (post the last paper bet to Telegram), cashout (close/sell the open paper bet), unknown. Never give advice. Output only the JSON object.`
 
 export function validateIntent(v: unknown): Intent | null {
   if (!v || typeof v !== 'object') return null
@@ -55,6 +55,7 @@ export function validateIntent(v: unknown): Intent | null {
     case 'next':
     case 'back':
     case 'share':
+    case 'cashout':
     case 'unknown':
       return { type: o.type }
     default:

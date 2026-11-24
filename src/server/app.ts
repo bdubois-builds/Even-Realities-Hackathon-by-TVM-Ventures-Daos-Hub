@@ -67,6 +67,10 @@ export function createApp(deps: AppDeps): Server {
     if (!u) throw new HttpErr(401, 'unauthorized')
     return u
   }
+  // When a game ends, settle its open paper bets (each owner is told once, on glasses or Telegram).
+  hub.subscribe((u) => {
+    if (u.game?.ended || service.store.get(u.marketId)?.ended) service.settleMarket(u.marketId)
+  })
   const ctxOf = (q: URLSearchParams) => ({ marketId: q.get('marketId'), focus: q.has('focus') ? Number(q.get('focus')) : null })
 
   route('GET', '/v1/health', () => ({
@@ -147,6 +151,19 @@ export function createApp(deps: AppDeps): Server {
     const b = (await c.body()) as { quoteId?: string; confirmation?: unknown }
     if (!b?.quoteId) throw new HttpErr(400, 'quoteId required')
     return service.confirm(need(c.userId), b.quoteId, b.confirmation)
+  })
+
+  // Close an open paper position at the current price. Same contract as a bet: quote, then an explicit tap.
+  route('POST', '/v1/paper/cashout/quote', async (c) => {
+    const b = (await c.body()) as { marketId?: string; outcomeIndex?: number }
+    if (!b?.marketId) throw new HttpErr(400, 'marketId required')
+    return service.cashoutQuote(need(c.userId), b.marketId, typeof b.outcomeIndex === 'number' ? b.outcomeIndex : null)
+  })
+
+  route('POST', '/v1/paper/cashout/confirm', async (c) => {
+    const b = (await c.body()) as { quoteId?: string; confirmation?: unknown }
+    if (!b?.quoteId) throw new HttpErr(400, 'quoteId required')
+    return service.cashoutConfirm(need(c.userId), b.quoteId, b.confirmation)
   })
 
   route('GET', '/v1/portfolio', (c) => service.portfolio(need(c.userId)))
@@ -241,11 +258,16 @@ export function createApp(deps: AppDeps): Server {
         res.write(`event: update\ndata: ${JSON.stringify(u)}\n\n`)
       }
       const unsub = hub.subscribe(send)
+      // Events for this user only (a paper bet settled).
+      const unsubUser = service.onUserEvent((uid, e) => {
+        if (uid === userId) res.write(`event: user\ndata: ${JSON.stringify(e)}\n\n`)
+      })
       deps.presence?.streamOpened(userId)
       const ka = setInterval(() => res.write(': keep-alive\n\n'), 15_000)
       req.on('close', () => {
         deps.presence?.streamClosed(userId)
         unsub()
+        unsubUser()
         clearInterval(ka)
       })
       return
