@@ -5,7 +5,7 @@ import { TOPICS, type Card, type PortfolioSummary, type Topic, type UserSettings
 import type { Api, Health, TelegramStatus } from '../api'
 import type { Controller, Screen } from '../glasses/controller'
 import type { Page } from '../glasses/display'
-import { type BrowserHost, type GlassesHost } from '../glasses/host'
+import { BrowserHost, type GlassesHost } from '../glasses/host'
 import { drawMirror } from './mirror'
 
 // Phone companion (same WebView, on the phone screen). Everything detailed —
@@ -164,7 +164,6 @@ export class PhoneUi {
         return
       }
       b.addEventListener('click', () => {
-        if (h.isListMode() && g === 'tap') return h.emitListSelect(0, '')
         if (g === 'up') h.emitScroll(OsEventTypeList.SCROLL_TOP_EVENT)
         else if (g === 'down') h.emitScroll(OsEventTypeList.SCROLL_BOTTOM_EVENT)
         else if (g === 'tap') h.emitSys(OsEventTypeList.CLICK_EVENT)
@@ -211,7 +210,16 @@ export class PhoneUi {
     ;(t as unknown as { _t?: number })._t = window.setTimeout(() => t.classList.remove('show'), 2200)
   }
 
+  private lastPage: Page | null = null
+
   mirror(page: Page): void {
+    this.lastPage = page
+    const h = this.host
+    if (h instanceof BrowserHost) {
+      // In a plain browser this page is the glasses: keep the list highlight where the keyboard put it.
+      h.onListMove = () => this.lastPage && drawMirror(this.canvas, this.lastPage, h.listIndex)
+      return drawMirror(this.canvas, page, h.listIndex)
+    }
     drawMirror(this.canvas, page)
   }
 

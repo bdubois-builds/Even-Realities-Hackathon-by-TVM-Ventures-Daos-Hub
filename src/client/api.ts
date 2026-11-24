@@ -48,7 +48,10 @@ export interface Health {
 
 function apiBase(): string {
   const q = new URLSearchParams(location.search).get('api')
-  return (q ?? (import.meta.env.VITE_API_BASE as string | undefined) ?? '').replace(/\/$/, '')
+  // `?api=` is a development convenience. In a shipped build a link must never be able to point the
+  // app, and the session token it sends, at someone else's backend.
+  const override = q && (import.meta.env.DEV || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/?$/.test(q)) ? q : null
+  return (override ?? (import.meta.env.VITE_API_BASE as string | undefined) ?? '').replace(/\/$/, '')
 }
 
 export interface TelegramStatus {
@@ -140,11 +143,14 @@ export class Api {
   }
 
   /** Live updates via Server-Sent Events (EventSource reconnects automatically). */
-  stream(marketIds: string[], onUpdate: (u: LiveUpdate) => void, onUser?: (e: UserEvent) => void): () => void {
+  stream(marketIds: string[], onUpdate: (u: LiveUpdate) => void, onUser?: (e: UserEvent) => void, onState?: (up: boolean, closed: boolean) => void): () => void {
     const q = new URLSearchParams({ markets: marketIds.join(','), token: this.token ?? '' })
     const es = new EventSource(`${this.base}/v1/stream?${q}`)
     es.addEventListener('update', (e) => onUpdate(JSON.parse((e as MessageEvent).data) as LiveUpdate))
     es.addEventListener('user', (e) => onUser?.(JSON.parse((e as MessageEvent).data) as UserEvent))
+    es.addEventListener('hello', () => onState?.(true, false))
+    // readyState CLOSED: the browser gave up (e.g. the session is gone) and will not retry by itself.
+    es.onerror = () => onState?.(false, es.readyState === EventSource.CLOSED)
     return () => es.close()
   }
 }

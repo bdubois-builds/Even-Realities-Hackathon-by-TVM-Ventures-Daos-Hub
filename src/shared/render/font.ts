@@ -73,6 +73,9 @@ const G: Record<string, Glyph> = {
   '→': { w: 6.6, strokes: [[[0, 5], [6.4, 5]], [[3.6, 2], [6.6, 5], [3.6, 8]]] },
   '<': { w: 5.4, strokes: [[[5.4, 1.4], [0, 5.4], [5.4, 9.4]]] },
   '>': { w: 5.4, strokes: [[[0, 1.4], [5.4, 5.4], [0, 9.4]]] },
+  // Titles use these ("BTC ≤ $60k"); Telegram cards draw them in this font.
+  '≤': { w: 5.4, strokes: [[[5.4, 0.8], [0, 4.2], [5.4, 7.6]], [[0, 10], [5.4, 10]]] },
+  '≥': { w: 5.4, strokes: [[[0, 0.8], [5.4, 4.2], [0, 7.6]], [[0, 10], [5.4, 10]]] },
   '×': { w: 5, strokes: [[[0, 3], [5, 8]], [[5, 3], [0, 8]]] },
   '·': { w: 0, strokes: [[[0, 5.4], [0, 5.4]]] },
   '(': { w: 2.4, strokes: [[A(4, 5, 3.6, 6, 125, 235)]] },
@@ -96,12 +99,17 @@ export interface TextStyle {
   slant?: number
 }
 
-const ACCENTS: Record<string, string> = { À: 'A', Â: 'A', Ä: 'A', Ç: 'C', É: 'E', È: 'E', Ê: 'E', Ë: 'E', Î: 'I', Ï: 'I', Ô: 'O', Ö: 'O', Ù: 'U', Û: 'U', Ü: 'U', Ñ: 'N' }
+/** Letters Unicode cannot decompose into base + accent, and typographic punctuation. */
+const LOOKALIKE: Record<string, string> = { Ø: 'O', Ł: 'L', Đ: 'D', Æ: 'A', Œ: 'O', ß: 'S', Þ: 'P', '’': "'", '‘': "'", '“': '"', '”': '"', '−': '-', '—': '-' }
 
 function glyphFor(ch: string): Glyph {
   const up = ch.toUpperCase()
-  // Unknown characters render as a space rather than a "?" so names never look broken.
-  return G[ch] ?? G[up] ?? G[ACCENTS[up] ?? ''] ?? G[' ']!
+  if (G[ch]) return G[ch]!
+  if (G[up]) return G[up]!
+  // Any accented letter (Á Ã Č Ć Ś Ą É …) draws as its base letter: "BODØ/GLIMT", never "BOD /GLIMT".
+  const base = LOOKALIKE[ch] ?? LOOKALIKE[up] ?? up.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  // Truly unknown characters render as a space rather than a "?" so names never look broken.
+  return G[base] ?? G[' ']!
 }
 
 function strokePoints(seg: Seg, ox: number, oy: number, u: number, slant: number): Pt[] {

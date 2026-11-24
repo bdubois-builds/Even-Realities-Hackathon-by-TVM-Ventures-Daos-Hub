@@ -188,6 +188,14 @@ export function parseIntent(raw: string): Intent {
   const t = wordsToNumbers(normalize(raw))
   if (!t) return { type: 'unknown' }
 
+  // "share it", "post my bet to the group", "share my cash out" → post the last paper bet to Telegram.
+  if (
+    /^(?:please )?(?:share|post|send)(?: (?:it|this|that|(?:my|the) (?:paper )?(?:bet|win|cash ?out|result)))?(?: please| now)?$/.test(t) ||
+    /^(?:please )?(?:share|post|send) (?:it|this|that|(?:my|the) (?:paper )?(?:bet|win|cash ?out|result))\b/.test(t) ||
+    /\b(?:share|post|send)\b.*\b(?:to|with|in|on) (?:the |my |our )?(?:group|telegram|watch ?party|party|chat|friends)\b/.test(t)
+  )
+    return { type: 'share' }
+
   // "cash out", "sell it", "close my bet", "take profit" → close the open paper position (still one tap to confirm).
   if (/\b(cash(?:ing)? ?(?:me )?out|sell(?: it| my bet| my position| everything| now)?|close (?:my|the|this) (?:bet|position)|take (?:my |the )?profits?)\b/.test(t) && !/\bsell ?out\b/.test(t))
     return { type: 'cashout' }
@@ -196,14 +204,6 @@ export function parseIntent(raw: string): Intent {
     return { type: 'next' }
   if (/\b(portfolio|my bets|my positions|positions|my paper|balance|p ?n ?l|profit|how am i doing|how'?s my|ledger)\b/.test(t))
     return { type: 'portfolio' }
-
-  // "share it", "post it to the group", "send my bet to telegram" → share the last paper bet.
-  if (
-    /^(?:please )?(?:share|post|send)(?: (?:it|this|that|(?:my|the) (?:paper )?(?:bet|win|cash ?out|result)))?(?: please| now)?$/.test(t) ||
-    /^(?:please )?(?:share|post|send) (?:it|this|that|(?:my|the) (?:paper )?(?:bet|win|cash ?out|result))\b/.test(t) ||
-    /\b(?:share|post|send)\b.*\b(?:to|with|in|on) (?:the |my |our )?(?:group|telegram|watch ?party|party|chat|friends)\b/.test(t)
-  )
-    return { type: 'share' }
 
   const bet = parseBet(t)
   if (bet) return bet

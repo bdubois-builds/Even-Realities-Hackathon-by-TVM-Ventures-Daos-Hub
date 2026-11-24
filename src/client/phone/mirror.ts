@@ -6,7 +6,7 @@ import type { Page } from '../glasses/display'
 
 const GREEN = [60, 250, 68]
 
-export function drawMirror(canvas: HTMLCanvasElement, page: Page): void {
+export function drawMirror(canvas: HTMLCanvasElement, page: Page, selected = 0): void {
   const ctx = canvas.getContext('2d')
   if (!ctx) return
   const W = 576
@@ -57,13 +57,13 @@ export function drawMirror(canvas: HTMLCanvasElement, page: Page): void {
     page.list.items.forEach((item, i) => {
       const y = l.y + 4 + i * 40
       if (y + 40 > l.y + l.h) return
-      if (i === 0) {
+      if (i === selected) {
         ctx.strokeStyle = `rgba(${GREEN.join(',')},0.8)`
         ctx.lineWidth = 1
         roundRect(ctx, l.x + 6, y, l.w - 12, 36, 6)
         ctx.stroke()
       }
-      ctx.fillStyle = `rgba(${GREEN.join(',')},${i === 0 ? 1 : 0.8})`
+      ctx.fillStyle = `rgba(${GREEN.join(',')},${i === selected ? 1 : 0.8})`
       ctx.fillText(item, l.x + 18, y + 8)
     })
   }

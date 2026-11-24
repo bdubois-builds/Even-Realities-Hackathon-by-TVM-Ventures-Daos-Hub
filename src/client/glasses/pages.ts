@@ -97,6 +97,8 @@ export interface CardView {
   root: boolean
   /** Big moment (goal, final): replaces the curve for a few seconds. */
   burst?: { word: string; sub: string; phase: number } | null
+  /** The live stream is down: the numbers on screen may be old, so the card does not claim LIVE. */
+  offline?: boolean
 }
 
 /** Paper dollars the open position is up or down right now. */
@@ -126,7 +128,7 @@ export function cardPage(v: CardView): Page {
   const c = v.card
   const m = c.market
   const p = m.outcomes[c.focus]?.price ?? 0
-  const chipText = c.kind === 'live' && m.live ? '● LIVE' : m.ended ? 'FINAL' : c.kind === 'answer' ? 'ASK' : 'TREND'
+  const chipText = m.ended ? 'FINAL' : v.offline && m.live ? 'OFFLINE' : c.kind === 'live' && m.live ? '● LIVE' : c.kind === 'answer' ? 'ASK' : 'TREND'
   // The footer only names gestures that do something here. Holding a paper bet? Then the tap
   // closes it (after one confirm) instead of opening another. A finished market takes no bet.
   const open = !m.ended && !m.closed
@@ -139,7 +141,7 @@ export function cardPage(v: CardView): Page {
     .join('   ')
   const split = m.kind === 'moneyline' ? m.outcomes.map((o) => o.price) : undefined
   const heroKey = `${m.icon}|${Math.round(p * 100)}|${c.heroLabel}|${v.delta != null ? Math.round(v.delta * 100) : ''}|${split?.map((x) => Math.round(x * 50)).join(',') ?? ''}`
-  const curveKey = `${v.curve.length}|${v.curve.slice(-3).join(',')}|${v.pulse}`
+  const curveKey = `${m.id}|${c.focus}|${v.curve.length}|${v.curve.slice(-3).join(',')}|${v.pulse}`
   const curve = v.burst
     ? img(ID.curve, 'curve', CURVE_BOX, burstScene(v.burst.word, v.burst.sub, v.burst.phase), `burst|${v.burst.word}|${v.burst.sub}|${v.burst.phase}`, 3)
     : img(ID.curve, 'curve', CURVE_BOX, curveScene({ points: v.curve, pulse: v.pulse }), curveKey, 3)
@@ -265,13 +267,21 @@ export function resultPage(v: ResultView): Page {
   }
 }
 
-export function blockedPage(b: GuardrailBlock, fraction: number): Page {
+/** `ready`: the cool-down has passed and a tap goes straight back to the confirm screen for the same bet. */
+export function blockedPage(b: GuardrailBlock, fraction: number, ready = false): Page {
   const kind = b.code === 'COOLDOWN' ? 'cooldown' : b.code === 'DAILY_CAP' ? 'cap' : 'other'
-  const detail =
-    b.code === 'COOLDOWN' ? 'Paper cool-down between bets' : b.code === 'DAILY_CAP' ? 'Daily paper cap · resets 00:00 UTC' : b.code === 'PRICE_MOVED' ? 'Odds moved · tap to re-quote' : 'Nothing was placed'
+  const detail = ready
+    ? 'Cool-down over'
+    : b.code === 'COOLDOWN'
+      ? 'Paper cool-down between bets'
+      : b.code === 'DAILY_CAP'
+        ? 'Daily paper cap · resets 00:00 UTC'
+        : b.code === 'PRICE_MOVED'
+          ? 'Odds moved · nothing was placed'
+          : 'Nothing was placed'
   return {
     layout: 'center',
-    texts: [evt(), title(b.message), chip('PAPER', true), fact(centered(detail, FACT_MAX_PX)), foot(`${G.tap} OK`)],
+    texts: [evt(), title(b.message), chip('PAPER', true), fact(centered(detail, FACT_MAX_PX)), foot(ready ? `${G.tap} Paper bet   ${G.double} Back` : `${G.tap} OK`)],
     images: [img(ID.center, 'center', CENTER_BOX, blockedScene(kind, fraction), `blocked|${kind}|${Math.round(fraction * 20)}`, 2)],
     menu: MENU_ITEMS,
   }

@@ -18,7 +18,12 @@ const FILLER = new Set(['the', 'a', 'an', 'of', 'by', 'in', 'on', 'to', 'at', 'f
 const MONTHS = 'January|February|March|April|May|June|July|August|September|October|November|December|Jan|Feb|Mar|Apr|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec'
 
 /** " by December 31, 2026" · " in November" · " after the December 2026 meeting" */
-const DATE_PHRASE = new RegExp(`\\s+(by|before|on|in|after)\\s+(the end of\\s+|the\\s+)?(${MONTHS})(\\s+\\d{1,2}(?:st|nd|rd|th)?)?(,?\\s+\\d{4})?(\\s+meeting)?`, 'gi')
+// Month names are whole words ("win by decision" is not December, "in Augsburg" is not August)
+// and must not be the first word of a name ("March Madness").
+const DATE_PHRASE = new RegExp(
+  `\\s+(by|before|on|in|after)\\s+(the end of\\s+|the\\s+)?(${MONTHS})\\b(?!\\s+[A-Z][a-z])(\\s+\\d{1,2}(?:st|nd|rd|th)?\\b)?(,?\\s+\\d{4}\\b)?(\\s+meeting\\b)?`,
+  'g',
+)
 const YEAR_PHRASE = /\s+(by|before|in)\s+(end of\s+)?(20\d\d|Q[1-4]( 20\d\d)?|this year|year end|EOY)\b/gi
 
 const REWRITES: Array<[RegExp, string]> = [
@@ -26,15 +31,15 @@ const REWRITES: Array<[RegExp, string]> = [
   [/\s+vs\.\s+/gi, ' vs '],
   [/\s+on\s+20\d\d-\d\d-\d\d\b/gi, ''],
   [/\bUnited States\b/g, 'US'],
-  [/\bJanuary\b/g, 'Jan'],
-  [/\bFebruary\b/g, 'Feb'],
-  [/\bSeptember\b/g, 'Sep'],
-  [/\bOctober\b/g, 'Oct'],
-  [/\bNovember\b/g, 'Nov'],
-  [/\bDecember\b/g, 'Dec'],
-  [/\bAugust\b/g, 'Aug'],
-  [/\bMarch\b/g, 'Mar'],
-  [/\bApril\b/g, 'Apr'],
+  [/\bJanuary\b(?=\s+\d)/g, 'Jan'],
+  [/\bFebruary\b(?=\s+\d)/g, 'Feb'],
+  [/\bSeptember\b(?=\s+\d)/g, 'Sep'],
+  [/\bOctober\b(?=\s+\d)/g, 'Oct'],
+  [/\bNovember\b(?=\s+\d)/g, 'Nov'],
+  [/\bDecember\b(?=\s+\d)/g, 'Dec'],
+  [/\bAugust\b(?=\s+\d)/g, 'Aug'],
+  [/\bMarch\b(?=\s+\d)/g, 'Mar'],
+  [/\bApril\b(?=\s+\d)/g, 'Apr'],
   [/\bUnited Kingdom\b/g, 'UK'],
   [/\bPresidential Election\b/gi, 'election'],
   [/\bFederal Reserve\b/gi, 'Fed'],
@@ -50,8 +55,9 @@ const SHORTER: Array<[RegExp, string]> = [
   [/\bBitcoin\b/g, 'BTC'],
   [/\bEthereum\b/g, 'ETH'],
   [/\bSolana\b/g, 'SOL'],
-  [/\b(reach|hit|be above|close above)\b/gi, '≥'],
-  [/\b(dip to|fall to|drop to|be below|close below)\b/gi, '≤'],
+  // Only in front of a number: "reach $100k" is "≥ $100k", "reach a ceasefire" stays words.
+  [/\b(reach|hit|be above|close above)\b(?=\s+\$?\d)/gi, '≥'],
+  [/\b(dip to|fall to|drop to|be below|close below)\b(?=\s+\$?\d)/gi, '≤'],
   [/\bwin the\b/gi, 'wins'],
   [/\bwin\b/gi, 'wins'],
 ]

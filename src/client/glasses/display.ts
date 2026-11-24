@@ -58,6 +58,7 @@ export class Display {
   private structure: string | null = null
   private sentTexts = new Map<number, { content: string; color: number | undefined }>()
   private sentImages = new Map<number, string>()
+  private lastImageId = -1
   private desired: Page | null = null
   private running = false
   private dirty = false
@@ -144,7 +145,13 @@ export class Display {
         : await withTimeout(this.host.rebuild(this.spec(p)), TIMEOUT_MS, 'rebuild')
       if (!this.created) this.stats.creates++
       else this.stats.rebuilds++
-      if (ok === false) console.warn('[oddsup] page create/rebuild rejected')
+      if (ok === false) {
+        // The glasses still show the previous page. Record nothing as sent, so the next show()
+        // tries again instead of drawing new images under old texts.
+        console.warn('[oddsup] page create/rebuild rejected')
+        this.structure = null
+        return
+      }
       this.created = true
       this.structure = sk
       this.sentTexts = new Map(p.texts.map((t) => [t.id, { content: t.content, color: t.color }]))
@@ -159,17 +166,22 @@ export class Display {
         if (this.paused) return
       }
     }
-    // Images last (slowest). Re-read the desired page between frames: latest wins.
-    for (const img of p.images) {
+    // Images last (slowest). Re-read the desired page between frames: latest wins. Start after the
+    // image sent last time, so a hero that changes every tick cannot starve the curve next to it.
+    const start = Math.max(0, p.images.findIndex((i) => i.id === this.lastImageId) + 1)
+    const order = [...p.images.slice(start), ...p.images.slice(0, start)]
+    for (const img of order) {
       if (this.paused || this.desired !== p) {
         if (this.desired && structureKey(this.desired) === sk && this.desired !== p) this.dirty = true
         return
       }
       if (this.sentImages.get(img.id) === img.key) continue
       const png = encodePng(img.frame.toGray8(), img.frame.w, img.frame.h, 1)
-      await withTimeout(this.host.setImage(img.id, img.name, png), IMAGE_TIMEOUT_MS, `image ${img.name}`)
+      const ok = await withTimeout(this.host.setImage(img.id, img.name, png), IMAGE_TIMEOUT_MS, `image ${img.name}`)
       this.stats.images++
-      this.sentImages.set(img.id, img.key)
+      this.lastImageId = img.id
+      // A frame the glasses refused is not "sent": it is retried on the next draw.
+      if (ok !== false) this.sentImages.set(img.id, img.key)
     }
   }
 }

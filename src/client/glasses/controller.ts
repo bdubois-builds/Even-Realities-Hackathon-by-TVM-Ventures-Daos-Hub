@@ -1,5 +1,5 @@
 import { changeFor, factFor } from '../../shared/cards'
-import { STAKE_STEPS, nearestStakeIndex } from '../../shared/guardrails'
+import { STAKE_STEPS } from '../../shared/guardrails'
 import { cents, money } from '../../shared/format'
 import type { Card, CashoutQuote, GuardrailBlock, LiveUpdate, Market, PaperBet, PaperQuote, PortfolioSummary, Topic, UserEvent } from '../../shared/types'
 import type { Api, VoiceAction, VoiceResult } from '../api'
@@ -28,18 +28,20 @@ import { MAX_MS, Recorder } from './voice'
 export type CardSource = 'now' | 'live' | 'signals' | 'answer'
 
 export type Screen =
-  | { name: 'loading' }
+  | { name: 'loading'; text?: string }
   | { name: 'cards'; source: CardSource; cards: Card[]; index: number }
   | { name: 'menu' }
   | { name: 'topics' }
   | { name: 'portfolio'; data: PortfolioSummary }
-  | { name: 'confirm'; quote: PaperQuote; card: Card; note: string | null; busy: boolean; source: 'tap' | 'voice' }
+  /** `armedAt`: from when a tap confirms. Never before the screen has been drawn and seen. */
+  | { name: 'confirm'; quote: PaperQuote; card: Card; note: string | null; busy: boolean; source: 'tap' | 'voice'; armedAt: number }
   | { name: 'receipt'; bet: PaperBet; pulse: number; share: ShareState; shareNote: string | null }
   /** Cash-out confirm for the open paper position on `card`. */
-  | { name: 'position'; quote: CashoutQuote; card: Card; note: string | null; busy: boolean }
+  | { name: 'position'; quote: CashoutQuote; card: Card; note: string | null; busy: boolean; armedAt: number }
   /** A paper bet closed: cashed out, won or lost. */
   | { name: 'result'; head: string; pnl: number; detail: string; betId: string | null; pulse: number; share: ShareState; shareNote: string | null }
-  | { name: 'blocked'; block: GuardrailBlock; until: number | null; total: number }
+  /** `retry`: the bet that hit the cool-down, offered again with one tap once it has passed. */
+  | { name: 'blocked'; block: GuardrailBlock; until: number | null; total: number; retry: { card: Card; outcomeIndex: number; stake: number; source: 'tap' | 'voice' } | null }
   | { name: 'listening'; hold: boolean; startedAt: number; phase: 'listening' | 'thinking'; echo: string | null }
   | { name: 'message'; head: string; detail: string }
 
@@ -62,14 +64,17 @@ const SOCIAL_MS = 6500
 const RESULT_DELAY_MS = 2600
 /** Live price redraws: at most one per second of REAL time, whatever the replay speed. */
 const LIVE_RENDER_MIN_MS = 1000
+/** A confirm screen takes its confirming tap this long after it is fully drawn, not before. */
+const CONFIRM_ARM_MS = 350
+/** On FOREGROUND_ENTER the redraw does not wait longer than this for fresh data. */
+const ENTER_REFRESH_MAX_MS = 1500
 
 export class Controller {
   private stack: Screen[] = [{ name: 'loading' }]
   private topics: Topic[] = []
   private defaultStake = 10
   private curves = new Map<string, number[]>()
-  private shownCurve = new Map<string, { pts: number[]; at: number }>()
-  private pulse = new Map<string, number>()
+  private shownCurve = new Map<string, { pts: number[]; at: number; pulse: number }>()
   private baseline = new Map<string, number>()
   private highlight = new Map<string, { text: string; until: number }>()
   private burst = new Map<string, { word: string; sub: string; at: number }>()
@@ -77,6 +82,12 @@ export class Controller {
   private openBets = new Set<string>()
   private lastLiveRender = 0
   private liveRenderQueued = false
+  /** A card tap is being quoted: further taps wait for its answer. */
+  private opening = false
+  private micOn = false
+  /** The live stream is not delivering: cards say OFFLINE instead of LIVE. */
+  private streamDown = false
+  private enterGen = 0
   private moved = new Set<string>()
   private closeStream: (() => void) | null = null
   private streamKey = ''
@@ -238,11 +249,13 @@ export class Controller {
         if (g.kind === 'tap' || g.kind === 'double') return this.back()
         return
       case 'blocked':
+        if (g.kind === 'tap' && s.retry && s.until != null && this.now() >= s.until) return this.retryBlocked(s)
+        if (g.kind === 'tap' || g.kind === 'double') return this.back()
+        return
       case 'message':
-        if (g.kind === 'tap' || g.kind === 'double') {
-          if (s.name === 'message' && this.stack.length === 1) return this.loadRoot()
-          return this.back()
-        }
+        // At the root (nothing loaded yet) a tap retries; a double tap is still the way out.
+        if (g.kind === 'tap') return this.stack.length === 1 ? this.loadRoot() : this.back()
+        if (g.kind === 'double') return this.back()
         return
       case 'portfolio':
         if (g.kind === 'up') return this.push({ name: 'menu' })
@@ -279,13 +292,12 @@ export class Controller {
 
   private async openMenuItem(id: number, fromList = false): Promise<void> {
     console.log(`[oddsup] menu item=${MENU_ITEMS.find((m) => m.id === id)?.name ?? id} via=${fromList ? 'list' : 'firmware'}`)
-    if (fromList && this.top.name === 'menu') this.stack.pop()
-    else if (this.top.name === 'menu') this.stack.pop()
+    if (this.top.name === 'menu') this.stack.pop()
+    if (id === 1) return this.startListening(false)
+    // A menu destination replaces the previous one: one double tap always leads back to the launch card.
+    this.stack = this.stack.slice(0, 1)
     switch (id) {
-      case 1:
-        return this.startListening(false)
       case 2:
-        this.stack = this.stack.slice(0, 1)
         return this.loadRoot()
       case 3:
         return this.openList('live')
@@ -298,24 +310,35 @@ export class Controller {
     }
   }
 
-  private async openList(source: 'live' | 'signals'): Promise<void> {
-    try {
-      const { cards } = source === 'live' ? await this.api.live() : await this.api.signals()
-      if (!cards.length) return this.push({ name: 'message', head: source === 'live' ? 'Nothing live' : 'No signals', detail: 'Check back soon' })
-      for (const c of cards) if (!this.baseline.has(c.market.id)) this.baseline.set(c.market.id, c.market.outcomes[c.focus]!.price)
-      await this.push({ name: 'cards', source, cards, index: 0 })
-      void this.ensureCurve()
-    } catch {
-      await this.push({ name: 'message', head: 'Offline', detail: 'Try again in a moment' })
+  /**
+   * Show "Loading…" at once, then swap in what the request returned. If the wearer left the
+   * loading screen in the meantime, the late answer is dropped instead of landing on another screen.
+   */
+  private async loadInto(load: () => Promise<Screen>, offline: string): Promise<boolean> {
+    const wait: Screen = { name: 'loading', text: 'Loading…' }
+    await this.push(wait)
+    const next = await load().catch((): Screen => ({ name: 'message', head: 'Offline', detail: offline }))
+    if (this.top !== wait) {
+      const i = this.stack.indexOf(wait)
+      if (i >= 0) this.stack.splice(i, 1)
+      return false
     }
+    await this.replaceTop(next)
+    return true
+  }
+
+  private async openList(source: 'live' | 'signals'): Promise<void> {
+    const shown = await this.loadInto(async () => {
+      const { cards } = source === 'live' ? await this.api.live() : await this.api.signals()
+      if (!cards.length) return { name: 'message', head: source === 'live' ? 'Nothing live' : 'No signals', detail: 'Check back soon' }
+      for (const c of cards) if (!this.baseline.has(c.market.id)) this.baseline.set(c.market.id, c.market.outcomes[c.focus]!.price)
+      return { name: 'cards', source, cards, index: 0 }
+    }, 'Try again in a moment')
+    if (shown) void this.ensureCurve()
   }
 
   private async openPortfolio(): Promise<void> {
-    try {
-      await this.push({ name: 'portfolio', data: await this.api.portfolio() })
-    } catch {
-      await this.push({ name: 'message', head: 'Offline', detail: 'Portfolio unavailable' })
-    }
+    await this.loadInto(async () => ({ name: 'portfolio', data: await this.api.portfolio() }), 'Portfolio unavailable')
   }
 
   private async toggleTopic(index: number): Promise<void> {
@@ -348,25 +371,60 @@ export class Controller {
   }
 
   private async betFromCard(): Promise<void> {
+    const from = this.top
     const c = this.currentCard()
-    if (!c) return
-    void this.api.event(c.market.id, 'tap').catch(() => undefined)
-    const r = await this.api.quote(c.market.id, c.focus, this.defaultStake, 'tap').catch(() => null)
-    if (!r) return this.push({ name: 'message', head: 'Offline', detail: 'Could not quote' })
-    if ('block' in r) return this.push(this.blockedScreen(r.block))
-    await this.push({ name: 'confirm', quote: r.quote, card: c, note: null, busy: false, source: 'tap' })
+    if (!c || this.opening) return
+    if (c.market.ended || c.market.closed) return // a finished market takes no bet (its footer offers none)
+    this.opening = true
+    try {
+      void this.api.event(c.market.id, 'tap').catch(() => undefined)
+      const r = await this.api.quote(c.market.id, c.focus, this.defaultStake, 'tap').catch(() => null)
+      // The wearer swiped on or backed out while the quote was in flight: it is no longer what they asked for.
+      if (this.top !== from || this.currentCard() !== c) return
+      if (!r) return await this.push({ name: 'message', head: 'Offline', detail: 'Could not quote' })
+      if ('block' in r) return await this.push(this.blockedScreen(r.block, { card: c, outcomeIndex: c.focus, stake: this.defaultStake, source: 'tap' }))
+      await this.showConfirm({ name: 'confirm', quote: r.quote, card: c, note: null, busy: false, source: 'tap', armedAt: Infinity })
+    } finally {
+      this.opening = false
+    }
   }
 
-  private blockedScreen(block: GuardrailBlock): Screen {
+  /**
+   * Put a confirm (or cash-out) screen up and arm it only once it has been drawn: a second tap that
+   * was already on its way can never confirm a screen the wearer has not seen.
+   */
+  private async showConfirm(s: Extract<Screen, { name: 'confirm' | 'position' }>, replace = false): Promise<void> {
+    s.armedAt = Infinity
+    await (replace ? this.replaceTop(s) : this.push(s))
+    if (this.top === s) s.armedAt = this.now() + CONFIRM_ARM_MS
+  }
+
+  private blockedScreen(block: GuardrailBlock, retry: Extract<Screen, { name: 'blocked' }>['retry'] = null): Screen {
     const total = block.retryInSec ?? 0
-    return { name: 'blocked', block, until: block.retryInSec ? this.now() + block.retryInSec * 1000 : null, total }
+    return { name: 'blocked', block, until: block.retryInSec ? this.now() + block.retryInSec * 1000 : null, total, retry: block.code === 'COOLDOWN' ? retry : null }
   }
 
-  /** ▲ on the confirm screen: next amount ($5 → $10 → $25 → $50 → $5). */
+  /** The cool-down has passed: one tap goes straight back to the confirm screen for the same bet. */
+  private async retryBlocked(s: Extract<Screen, { name: 'blocked' }>): Promise<void> {
+    const want = s.retry
+    if (!want || this.opening) return
+    this.opening = true
+    try {
+      const r = await this.api.quote(want.card.market.id, want.outcomeIndex, want.stake, want.source).catch(() => null)
+      if (this.top !== s) return
+      if (!r) return await this.replaceTop({ name: 'message', head: 'Offline', detail: 'Could not quote' })
+      if ('block' in r) return await this.replaceTop(this.blockedScreen(r.block, want))
+      await this.showConfirm({ name: 'confirm', quote: r.quote, card: want.card, note: null, busy: false, source: want.source, armedAt: Infinity }, true)
+    } finally {
+      this.opening = false
+    }
+  }
+
+  /** ▲ on the confirm screen: next amount ($5 → $10 → $25 → $50 → $5; a spoken $20 goes on to $25). */
   private changeStake(): Promise<void> {
     const s = this.top
     if (s.name !== 'confirm') return Promise.resolve()
-    const stake = STAKE_STEPS[(nearestStakeIndex(s.quote.stake) + 1) % STAKE_STEPS.length]!
+    const stake = STAKE_STEPS.find((x) => x > s.quote.stake) ?? STAKE_STEPS[0]!
     return this.requoteConfirm(s.quote.outcomeIndex, stake)
   }
 
@@ -381,6 +439,7 @@ export class Controller {
     const s = this.top
     if (s.name !== 'confirm' || s.busy) return
     s.busy = true
+    s.armedAt = Infinity // what is on screen is about to change: no confirming tap until it has
     const r = await this.api.quote(s.quote.marketId, outcomeIndex, stake, s.source).catch(() => null)
     s.busy = false
     if (this.top !== s) return
@@ -389,16 +448,22 @@ export class Controller {
       s.note = null
     } else s.note = r ? r.block.message : 'Offline · try again'
     await this.render()
+    if (this.top === s) s.armedAt = this.now() + CONFIRM_ARM_MS
   }
 
   /** The ONLY path that places a paper bet: an explicit tap on the confirm screen. */
   private async confirmBet(): Promise<void> {
     const s = this.top
     if (s.name !== 'confirm' || s.busy) return
+    if (this.now() < s.armedAt) return void console.log('[oddsup] tap ignored: confirm not on screen yet')
+    // `busy` stays set until this screen is replaced: a second tap can never re-send the quote.
     s.busy = true
     const r = await this.api.confirm(s.quote.quoteId, 'tap').catch(() => null)
-    s.busy = false
-    if (!r) return this.replaceTop({ name: 'message', head: 'Offline', detail: 'Bet not placed' })
+    if (!r) {
+      s.busy = false
+      // A timeout does not say whether the server placed it: send the wearer to the ledger, not to a false "no".
+      return this.top === s ? this.replaceTop({ name: 'message', head: 'No answer', detail: 'Check Portfolio before betting again' }) : undefined
+    }
     if ('block' in r) {
       console.log(`[oddsup] confirm blocked code=${r.block.code}`)
       if (r.block.code === 'PRICE_MOVED' || r.block.code === 'QUOTE_EXPIRED') {
@@ -406,10 +471,16 @@ export class Controller {
         if (q && 'quote' in q) {
           s.quote = q.quote
           s.note = `${r.block.message} · tap again`
-          return this.render()
+          s.busy = false
+          if (this.top !== s) return
+          s.armedAt = Infinity
+          await this.render()
+          if (this.top === s) s.armedAt = this.now() + CONFIRM_ARM_MS
+          return
         }
       }
-      return this.replaceTop(this.blockedScreen(r.block))
+      s.busy = false
+      return this.top === s ? this.replaceTop(this.blockedScreen(r.block, { card: s.card, outcomeIndex: s.quote.outcomeIndex, stake: s.quote.stake, source: s.source })) : undefined
     }
     console.log(`[oddsup] paper bet placed stake=${r.bet.stake} outcome="${r.bet.outcomeLabel}" price=${r.bet.price}`)
     this.events.onBet?.(r.bet)
@@ -446,16 +517,24 @@ export class Controller {
   }
 
   /** Tap on a card where you hold a paper bet: what closing it now would return. */
-  private async openPosition(card = this.currentCard()): Promise<void> {
-    if (!card) return
-    const r = await this.api.cashoutQuote(card.market.id, card.position?.outcomeIndex).catch(() => null)
-    if (!r) return this.push({ name: 'message', head: 'Offline', detail: 'Could not quote' })
-    if ('block' in r) {
-      // The position is gone (settled or closed elsewhere): drop the stale marker and say so.
-      card.position = null
-      return this.push({ name: 'message', head: r.block.message, detail: 'Nothing was changed' })
+  private async openPosition(): Promise<void> {
+    const from = this.top
+    const card = this.currentCard()
+    if (!card || this.opening) return
+    this.opening = true
+    try {
+      const r = await this.api.cashoutQuote(card.market.id, card.position?.outcomeIndex).catch(() => null)
+      if (this.top !== from || this.currentCard() !== card) return
+      if (!r) return await this.push({ name: 'message', head: 'Offline', detail: 'Could not quote' })
+      if ('block' in r) {
+        // The position is gone (settled or closed elsewhere): drop the stale marker and say so.
+        card.position = null
+        return await this.push({ name: 'message', head: r.block.message, detail: 'Nothing was changed' })
+      }
+      await this.showConfirm({ name: 'position', quote: r.quote, card, note: null, busy: false, armedAt: Infinity })
+    } finally {
+      this.opening = false
     }
-    await this.push({ name: 'position', quote: r.quote, card, note: null, busy: false })
   }
 
   /** "▼ Bet more" on the cash-out screen: swap it for the regular bet confirm. */
@@ -465,18 +544,21 @@ export class Controller {
     const r = await this.api.quote(s.quote.marketId, s.quote.outcomeIndex, this.defaultStake, 'tap').catch(() => null)
     if (this.top !== s) return
     if (!r) return this.replaceTop({ name: 'message', head: 'Offline', detail: 'Could not quote' })
-    if ('block' in r) return this.replaceTop(this.blockedScreen(r.block))
-    await this.replaceTop({ name: 'confirm', quote: r.quote, card: s.card, note: null, busy: false, source: 'tap' })
+    if ('block' in r) return this.replaceTop(this.blockedScreen(r.block, { card: s.card, outcomeIndex: s.quote.outcomeIndex, stake: this.defaultStake, source: 'tap' }))
+    await this.showConfirm({ name: 'confirm', quote: r.quote, card: s.card, note: null, busy: false, source: 'tap', armedAt: Infinity }, true)
   }
 
   /** The ONLY path that closes a paper bet early: an explicit tap on the cash-out screen. */
   private async confirmCashout(): Promise<void> {
     const s = this.top
     if (s.name !== 'position' || s.busy) return
+    if (this.now() < s.armedAt) return void console.log('[oddsup] tap ignored: cash-out not on screen yet')
     s.busy = true
     const r = await this.api.cashoutConfirm(s.quote.quoteId, 'tap').catch(() => null)
-    s.busy = false
-    if (!r) return this.top === s ? this.replaceTop({ name: 'message', head: 'Offline', detail: 'Not cashed out' }) : undefined
+    if (!r) {
+      s.busy = false
+      return this.top === s ? this.replaceTop({ name: 'message', head: 'No answer', detail: 'Check Portfolio before trying again' }) : undefined
+    }
     if ('block' in r) {
       console.log(`[oddsup] cashout blocked code=${r.block.code}`)
       if (r.block.code === 'PRICE_MOVED' || r.block.code === 'QUOTE_EXPIRED') {
@@ -484,9 +566,15 @@ export class Controller {
         if (q && 'quote' in q) {
           s.quote = q.quote
           s.note = `${r.block.message} · tap again`
-          return this.top === s ? this.render() : undefined
+          s.busy = false
+          if (this.top !== s) return
+          s.armedAt = Infinity
+          await this.render()
+          if (this.top === s) s.armedAt = this.now() + CONFIRM_ARM_MS
+          return
         }
       }
+      s.busy = false
       return this.top === s ? this.replaceTop({ name: 'message', head: r.block.message, detail: 'Nothing was changed' }) : undefined
     }
     const sale = r.sale
@@ -551,17 +639,40 @@ export class Controller {
     this.later(() => void this.finishListening(), 1200)
   }
 
+  /**
+   * Mic on/off through the display's serialized bridge queue, so calls reach the glasses in the
+   * order they were asked for: a quick release can never end with "off" followed by a late "on".
+   */
+  private mic(on: boolean): Promise<unknown> {
+    if (this.micOn === on) return Promise.resolve()
+    this.micOn = on
+    return this.display.call(on ? 'mic on' : 'mic off', () => this.host.audio(on)).catch(() => undefined)
+  }
+
   private async startListening(hold: boolean): Promise<void> {
-    if (this.recorder.active) return
+    if (this.recorder.active || this.top.name === 'listening') return
     this.recorder.start(this.now())
-    await this.push({ name: 'listening', hold, startedAt: this.now(), phase: 'listening', echo: null })
-    await this.display.call('mic on', () => this.host.audio(true))
+    const screen: Screen = { name: 'listening', hold, startedAt: this.now(), phase: 'listening', echo: null }
+    // Open the mic first (it queues ahead of the page draw): the first word is not lost to a redraw.
+    void this.mic(true)
+    await this.push(screen)
+    // Released, cancelled or backgrounded while the page was being drawn: there is nothing to tick for.
+    const top: Screen = this.stack[this.stack.length - 1]!
+    if (top !== screen || top.name !== 'listening' || top.phase !== 'listening' || !this.recorder.active) return
+    this.stopTicker()
     this.ticker = setInterval(() => {
       const s = this.top
       if (s.name !== 'listening' || s.phase !== 'listening') return
       if (this.recorder.elapsed(this.now()) >= MAX_MS) return void this.finishListening()
       void this.render()
-    }, 250)
+    }, 500)
+  }
+
+  /** Stop recording and close the mic without sending anything (the screen is handled by the caller). */
+  private abortListening(): Promise<unknown> {
+    this.stopTicker()
+    this.recorder.cancel()
+    return this.mic(false)
   }
 
   private onAudio(pcm: Uint8Array): void {
@@ -575,9 +686,7 @@ export class Controller {
   }
 
   private async cancelListening(render = true): Promise<void> {
-    this.stopTicker()
-    this.recorder.cancel()
-    await this.display.call('mic off', () => this.host.audio(false))
+    void this.abortListening()
     if (render) return this.back()
     if (this.top.name === 'listening') this.stack.pop()
   }
@@ -585,13 +694,16 @@ export class Controller {
   private async finishListening(): Promise<void> {
     const s = this.top
     if (s.name !== 'listening' || s.phase !== 'listening') return
+    // Set first, synchronously: a second release or tap cannot send the audio twice.
+    s.phase = 'thinking'
     this.stopTicker()
     const wav = this.recorder.stop()
-    await this.display.call('mic off', () => this.host.audio(false))
-    s.phase = 'thinking'
-    await this.render()
+    void this.mic(false)
     const card = this.currentCard()
-    const r = await this.api.stt(wav, card?.market.id ?? null, card?.focus ?? null).catch(() => null)
+    // Upload while "Thinking…" is being drawn, not after.
+    const pending = this.api.stt(wav, card?.market.id ?? null, card?.focus ?? null).catch(() => null)
+    await this.render()
+    const r = await pending
     if (this.top !== s) return
     if (!r) return this.replaceTop({ name: 'message', head: 'Voice failed', detail: 'Try again or tap to bet' })
     console.log(`[oddsup] voice intent=${r.intent.type} action=${r.result.action} via=${r.via}`)
@@ -601,11 +713,16 @@ export class Controller {
 
   /** Voice results always land on a screen; bets land on the confirm screen and still need one tap. */
   async applyVoice(a: VoiceAction): Promise<void> {
-    if (this.top.name === 'listening') this.stack.pop()
+    if (this.top.name === 'listening') {
+      // A command typed on the phone while the glasses were listening: stop recording, close the mic.
+      if (this.recorder.active) void this.abortListening()
+      this.stack.pop()
+    }
     switch (a.action) {
       case 'confirm':
         this.trackCard(a.card)
-        return this.push({ name: 'confirm', quote: a.quote, card: a.card, note: null, busy: false, source: 'voice' })
+        // Already on a confirm screen ("make it twenty five")? Replace it: never two confirms on the stack.
+        return this.showConfirm({ name: 'confirm', quote: a.quote, card: a.card, note: null, busy: false, source: 'voice', armedAt: Infinity }, this.top.name === 'confirm')
       case 'blocked':
         return this.push(this.blockedScreen(a.block))
       case 'card':
@@ -624,7 +741,7 @@ export class Controller {
       case 'cashout':
         // Voice only opens the cash-out screen; closing the bet still takes one tap.
         this.trackCard(a.card)
-        return this.push({ name: 'position', quote: a.quote, card: a.card, note: null, busy: false })
+        return this.showConfirm({ name: 'position', quote: a.quote, card: a.card, note: null, busy: false, armedAt: Infinity }, this.top.name === 'position')
       case 'share': {
         const t = this.top
         if (t.name === 'receipt' || t.name === 'result') {
@@ -665,7 +782,23 @@ export class Controller {
       ids,
       (u) => this.onUpdate(u),
       (e) => this.onUserEvent(e),
+      (up, closed) => this.onStreamState(key, up, closed),
     )
+  }
+
+  /** The stream connected, dropped (the browser retries by itself) or was closed for good (we retry). */
+  private onStreamState(key: string, up: boolean, closed: boolean): void {
+    if (key !== this.streamKey) return
+    if (closed) {
+      this.closeStream?.()
+      this.closeStream = null
+      this.streamKey = ''
+      this.later(() => this.syncStream(), 5000)
+    }
+    if (this.streamDown === !up) return
+    this.streamDown = !up
+    console.log(`[oddsup] live stream ${up ? 'up' : 'down'}`)
+    if (this.top.name === 'cards') void this.render()
   }
 
   onUpdate(u: LiveUpdate): void {
@@ -690,7 +823,6 @@ export class Controller {
           series.push(card.market.outcomes[card.focus]!.price)
           if (series.length > 400) series.shift()
         }
-        this.pulse.set(u.marketId, 1 - (this.pulse.get(u.marketId) ?? 0))
       }
     }
     if (u.highlight) {
@@ -736,8 +868,11 @@ export class Controller {
     const q = await this.api.cashoutQuote(s.quote.marketId, s.quote.outcomeIndex).catch(() => null)
     s.busy = false
     if (this.top !== s || !q || !('quote' in q)) return
+    // New numbers are about to be drawn: the confirming tap waits until they are on screen.
     s.quote = q.quote
+    s.armedAt = Infinity
     await this.render()
+    if (this.top === s) s.armedAt = this.now() + CONFIRM_ARM_MS
   }
 
   private findCard(marketId: string): Card | null {
@@ -770,12 +905,16 @@ export class Controller {
     this.foreground = false
     void this.api.presence(false).catch(() => undefined)
     this.display.pause()
-    if (this.recorder.active) {
-      this.stopTicker()
-      this.recorder.cancel()
-      void this.host.audio(false)
-      if (this.top.name === 'listening') this.stack.pop()
+    this.enterGen++
+    this.stopTicker()
+    this.recorder.cancel()
+    // Close the mic whenever it is (or is about to be) open, not only while the recorder is active.
+    if (this.micOn) {
+      this.micOn = false
+      void this.host.audio(false).catch(() => undefined)
     }
+    if (this.top.name === 'listening') this.stack.pop()
+    this.opening = false
     this.closeStream?.()
     this.closeStream = null
     this.streamKey = ''
@@ -787,8 +926,13 @@ export class Controller {
     if (this.foreground) return
     console.log('[oddsup] foreground enter: refreshing once')
     this.foreground = true
+    const gen = ++this.enterGen
     void this.api.presence(true).catch(() => undefined)
-    const [, settled] = await Promise.all([this.refreshTop(), this.settledWhileAway()])
+    // Fresh data for the one redraw, but never at the price of a blank display: after a short wait, draw what we have.
+    const fresh = Promise.all([this.refreshTop(), this.settledWhileAway()])
+    const [, settled] = await Promise.race([fresh, new Promise<[void, null]>((r) => setTimeout(() => r([undefined, null]), ENTER_REFRESH_MAX_MS))])
+    // The app went away again while we were waiting: draw nothing.
+    if (!this.foreground || gen !== this.enterGen) return
     if (settled && this.top.name !== 'result') {
       // A paper bet settled while the app was away: that is what the single redraw shows.
       console.log(`[oddsup] settled while away status=${settled.status}`)
@@ -830,13 +974,22 @@ export class Controller {
     }
   }
 
+  /** The app was closed on the glasses: nothing may draw or listen afterwards, and alerts move to Telegram. */
   cleanup(): void {
+    this.foreground = false
+    this.enterGen++
+    this.display.pause()
     this.stopTicker()
     this.recorder.cancel()
-    void this.host.audio(false)
+    this.micOn = false
+    void this.host.audio(false).catch(() => undefined)
+    void this.api.presence(false).catch(() => undefined)
     this.closeStream?.()
+    this.closeStream = null
+    this.streamKey = ''
     this.unsubscribe?.()
     for (const t of this.timers) clearTimeout(t)
+    this.timers.clear()
   }
 
   private later(fn: () => void, ms: number): void {
@@ -851,15 +1004,16 @@ export class Controller {
   pageFor(s: Screen): Page {
     switch (s.name) {
       case 'loading':
-        return loadingPage()
+        return loadingPage(s.text)
       case 'cards': {
         const c = s.cards[s.index]!
         const id = c.market.id
         const now = this.now()
         const series = this.curves.get(id) ?? [c.market.outcomes[c.focus]!.price, c.market.outcomes[c.focus]!.price]
         let shown = this.shownCurve.get(id)
-        if (!shown || (shown.pts !== series && now - shown.at >= CURVE_MIN_REDRAW_MS) || shown.pts.length < 3) {
-          shown = { pts: [...series], at: now }
+        if (!shown || shown.pts.length < 3 || (now - shown.at >= CURVE_MIN_REDRAW_MS && (shown.pts.length !== series.length || shown.pts.at(-1) !== series.at(-1)))) {
+          // One image per refresh: the halo flips here, so the curve PNG goes out at most every 3 s.
+          shown = { pts: [...series], at: now, pulse: shown ? 1 - shown.pulse : 0 }
           this.shownCurve.set(id, shown)
         }
         const hl = this.highlight.get(id)
@@ -874,7 +1028,8 @@ export class Controller {
           index: s.index,
           total: s.cards.length,
           curve: shown.pts,
-          pulse: this.pulse.get(id) ?? 0,
+          pulse: shown.pulse,
+          offline: this.streamDown,
           highlight: hl && hl.until > now ? hl.text : null,
           delta,
           root: this.stack[0] === s,
@@ -899,7 +1054,7 @@ export class Controller {
         const left = s.until ? Math.max(0, s.until - this.now()) : 0
         if (s.until && left > 0) this.later(() => void this.render(), 1000)
         const msg = s.block.code === 'COOLDOWN' && s.until ? { ...s.block, message: left > 0 ? `Cool-down ${Math.ceil(left / 1000)}s` : 'Ready' } : s.block
-        return blockedPage(msg, s.total ? 1 - left / (s.total * 1000) : 1)
+        return blockedPage(msg, s.total ? 1 - left / (s.total * 1000) : 1, Boolean(s.retry) && s.until != null && left <= 0)
       }
       case 'listening': {
         const left = Math.max(0, Math.ceil((MAX_MS - this.recorder.elapsed(this.now())) / 1000))

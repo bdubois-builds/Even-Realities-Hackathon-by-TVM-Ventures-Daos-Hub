@@ -196,14 +196,19 @@ export class EvenHost implements GlassesHost {
  * Browser fallback: keyboard drives the same event vocabulary.
  *   ↓ / j  swipe down     ↑ / k  swipe up      Enter  tap
  *   Esc / Backspace  double tap     hold Space  long press (push-to-talk)
- *   m  firmware contextual menu
+ * On list pages (Menu, Topics) ↑/↓ move the selection and Enter selects it, as the firmware list does.
+ * Hiding the tab counts as FOREGROUND_EXIT (the glasses app going away), showing it as FOREGROUND_ENTER.
  */
 export class BrowserHost implements GlassesHost {
   readonly kind = 'browser' as const
   private listeners = new Set<(e: EvenHubEvent) => void>()
   private listMode = false
-  private menu: MenuItem[] = []
-  onMenu: ((items: MenuItem[]) => void) | null = null
+  private listKey = ''
+  private listCount = 0
+  /** Selected row of the list on screen (the firmware keeps this on real glasses). */
+  listIndex = 0
+  /** The phone mirror redraws its highlight when the selection moves. */
+  onListMove: ((index: number) => void) | null = null
 
   constructor() {
     let spaceDown = false
@@ -223,10 +228,11 @@ export class BrowserHost implements GlassesHost {
       else if (k === 'ArrowUp' || k === 'k') this.emitScroll(OsEventTypeList.SCROLL_TOP_EVENT)
       else if (k === 'Enter') this.emitSys(OsEventTypeList.CLICK_EVENT)
       else if (k === 'Escape' || k === 'Backspace') this.emitSys(OsEventTypeList.DOUBLE_CLICK_EVENT)
-      else if (k === 'm') this.onMenu?.(this.menu)
       else return
       ev.preventDefault()
     })
+    // A hidden tab is the browser's version of "the app left the glasses": draws pause, alerts move to Telegram.
+    document.addEventListener('visibilitychange', () => this.emitSys(document.hidden ? OsEventTypeList.FOREGROUND_EXIT_EVENT : OsEventTypeList.FOREGROUND_ENTER_EVENT))
     window.addEventListener('keyup', (ev) => {
       if (ev.key === ' ' && spaceDown) {
         spaceDown = false
@@ -240,10 +246,19 @@ export class BrowserHost implements GlassesHost {
     for (const fn of this.listeners) fn(e)
   }
   emitSys(t: OsEventTypeList): void {
+    // On a list page a tap selects the highlighted row.
+    if (t === OsEventTypeList.CLICK_EVENT && this.listMode) return this.emitListSelect(this.listIndex, '')
     this.emit({ sysEvent: t === OsEventTypeList.CLICK_EVENT ? { eventSource: 1 } : { eventType: t, eventSource: 1 } } as EvenHubEvent)
   }
   emitScroll(t: OsEventTypeList): void {
-    if (this.listMode) return
+    if (this.listMode) {
+      const next = Math.max(0, Math.min(this.listCount - 1, this.listIndex + (t === OsEventTypeList.SCROLL_BOTTOM_EVENT ? 1 : -1)))
+      if (next !== this.listIndex) {
+        this.listIndex = next
+        this.onListMove?.(next)
+      }
+      return
+    }
     this.emit({ textEvent: { eventType: t } } as EvenHubEvent)
   }
   emitListSelect(index: number, name: string): void {
@@ -261,7 +276,11 @@ export class BrowserHost implements GlassesHost {
   }
   async rebuild(p: PageSpec): Promise<boolean> {
     this.listMode = Boolean(p.list)
-    this.menu = p.menu
+    // Same list redrawn (a topic toggled): keep the selection. A different list starts at the top.
+    const key = p.list ? `${p.list.name}|${p.list.items.length}` : ''
+    if (key !== this.listKey) this.listIndex = 0
+    this.listKey = key
+    this.listCount = p.list?.items.length ?? 0
     return true
   }
   async setText(): Promise<boolean> {
