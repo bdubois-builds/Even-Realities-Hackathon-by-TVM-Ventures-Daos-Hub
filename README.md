@@ -39,7 +39,7 @@ This replays **Paris Saint-Germain vs Arsenal (30 May 2026)** from Polymarket's 
 |---|---|
 | Kickoff | **PSG 40%** · 5' · 0–0, with the split bar showing PSG / draw / Arsenal |
 | 6' | **Goal Arsenal 0–1** (Havertz). At the next minute mark the market reprices: PSG **25%** ▼15 |
-| Voice bet | *"bet ten on PSG"* → PAPER confirm at 25¢ (pays $40 if right) → one tap |
+| Voice bet | *"bet ten on PSG"* → PAPER confirm at the live price → one tap → swipe ▼ **shares it to the Telegram watch party** |
 | 65' | **Goal PSG 1–1** (Dembélé, penalty), then PSG back up to **27%** ▲14 |
 | Extra time + penalties | Swipe ▼ to *UEFA Champions League Winner*: the shootout swings it 57 → 51 → 74 → 49 → … |
 | ~19:01 UTC | **PSG >99% · Final 1–1 (4–3 pens)** |
@@ -106,7 +106,7 @@ flowchart LR
 ```
 
 - **The client talks only to the OddsUp backend.** Polymarket, STT and LLM calls all happen server-side, no API key ever ships in the WebView (checked on the built bundle), and there is no Google sign-in: the app gets an opaque device session, optionally linked to the Even account UID.
-- **One app on screen at a time.** On `FOREGROUND_EXIT` all glasses draws, the mic and the live stream pause. On `FOREGROUND_ENTER` the current screen's data is re-fetched and drawn **once**. There are no background alerts.
+- **One app on screen at a time.** On `FOREGROUND_EXIT` all glasses draws, the mic and the live stream pause. On `FOREGROUND_ENTER` the current screen's data is re-fetched and drawn **once**. There are no background alerts on the glasses; while the app is away, opted-in alerts go to [Telegram](#telegram-companion) instead.
 - **Paper only.** No order endpoints, signing or trading SDKs exist in the codebase. The Polymarket HTTP helper refuses `/order` paths and unknown hosts.
 
 | Path | What |
@@ -114,7 +114,8 @@ flowchart LR
 | `src/shared/` | Domain types, deterministic ranking, rules brain, guardrails, firmware-measured title fitting, the 4-bit raster engine, font, icons and scenes |
 | `src/client/glasses/` | Host bridge (SDK + browser fallback), Display, page builders, gesture mapping, voice recorder, controller |
 | `src/client/phone/` | Phone companion (Even design tokens) and the glasses mirror |
-| `src/server/` | HTTP API/SSE, SQLite, Polymarket adapters, live hub, replay, STT, brain, paper ledger |
+| `src/server/` | HTTP API/SSE, SQLite, Polymarket adapters, live hub, replay, STT, brain, paper ledger, presence |
+| `src/server/telegram/` | Telegram Bot API client and the OddsUp bot (pairing, away alerts, sharing, commands) |
 | `fixtures/` | Real Polymarket data captured during the hackathon (see below) |
 | `tests/`, `e2e/`, `scripts/check-rules.ts` | Verification |
 
@@ -160,6 +161,7 @@ In a plain browser (`http://localhost:5173`) the glasses are emulated on the pho
 | `STT_PROVIDER` | `mock` | `mock` (deterministic), `openai` (`OPENAI_API_KEY`), `deepgram` (`DEEPGRAM_API_KEY`) |
 | `BRAIN_MODE` | `rules` | `rules` (deterministic parser) or `llm` via OpenRouter (`OPENROUTER_API_KEY`, `OPENROUTER_MODEL`); always falls back to rules |
 | `DB_PATH` | `data/oddsup.sqlite` | sessions, settings, tap history, paper ledger (never audio or transcripts) |
+| `TELEGRAM_BOT_TOKEN` | *(empty)* | enables the [Telegram companion](#telegram-companion); `TELEGRAM_MODE` (auto: `polling`, or `webhook` with `TELEGRAM_WEBHOOK_SECRET`), `ALERT_COOLDOWN_SEC` (300) |
 | `VITE_API_BASE` | *(same origin)* | build-time backend URL for the packaged app; also add it to `app.json` → `permissions.network.whitelist` |
 
 ### Package for Even Hub
@@ -183,6 +185,29 @@ Enter your Polymarket username or `0x…` proxy wallet in the phone companion. I
 - **Verified with real OpenAI transcription** (`STT_PROVIDER=openai`, `gpt-4o-mini-transcribe`): five spoken test phrases (*bet ten on the Bucks*, *put twenty five dollars on the Raptors*, *what are the odds on bitcoin*, *show my portfolio*, *what's live*) all produced the correct intent and glasses action, at 0.5–1.6 s per command. Re-run it with `npx tsx scripts/stt-smoke.ts <backend-url> file.wav …`. Commands are in English (`language=en`).
 - **Simulator voice-test trigger** (the simulator has no mic): in demo mode, arm a phrase with `POST /v1/demo/voice-test {"utterance": "..."}`, tap a phrase chip on the phone, or open the WebView with `?voice=bet%20ten%20on%20the%20Bucks`. Then hold and release. The same WAV → STT → brain → action pipeline runs.
 
+## Telegram companion
+
+![Telegram cards rendered by the bot: an away alert for an Arsenal fan, a shared PSG paper bet, a /odds reply](docs/screenshots/telegram/gallery-telegram.png)
+
+The glasses only draw while OddsUp is on screen. Telegram covers what happens around that:
+
+| | |
+|---|---|
+| **Pair in one tap** | Phone companion → **Connect Telegram** opens `t.me/<bot>?start=<code>` (6-character code, 10-minute TTL, single use). No sign-in, and no copy-pasting chat ids. |
+| **Alerts while the glasses are away** | Only when the app is off the glasses (no open live stream, or `FOREGROUND_EXIT`), and only for markets you hold (wallet position or open paper bet). You get goals, big swings (≥ 8 pts) and final results as an image card that features **your** side, plus your paper position. One alert per game per `ALERT_COOLDOWN_SEC`; **🔕 Mute this game** silences it for 2 h. |
+| **Share to the watch party** | On the paper receipt, swipe ▼ (or say *"share it"*) to post a PAPER bet card to the group set with `/watchparty`, or to your DM. |
+| **Commands** | `/odds <team or topic>`, `/live`, `/portfolio`, `/alerts on\|off`, `/watchparty` (in a group), `/unlink`, `/help`. They work for friends without glasses too. |
+
+**Set it up (5 minutes):**
+1. In Telegram, message **@BotFather** → `/newbot` → pick a name and a username ending in `bot`. Copy the token it gives you.
+2. Put it in your backend `.env` (never in chat, the WebView or git): `TELEGRAM_BOT_TOKEN=…`. Restart `npm run demo:final` or `npm run dev`. The backend long-polls Telegram, so no public URL is needed.
+3. In the phone companion, tap **Connect Telegram**, then **Start** in Telegram.
+4. Optional: add the bot to your watch-party group and send `/watchparty` there.
+
+For a deployed backend, set `TELEGRAM_WEBHOOK_SECRET` and register `https://<backend>/v1/telegram/webhook/<secret>` with the Bot API `setWebhook`.
+
+**Privacy:** the token and every Bot API call stay on the backend (checked on the built bundle). The database stores only chat ids, usernames and preferences, never message contents. Errors never include the token, and logs carry only command names. `npm run e2e:final` checks it end to end against a fake Bot API ([captured messages](docs/screenshots/telegram/messages.md)): the wearer bets and shares from the glasses, and a friend without glasses gets the goal alert for their own Arsenal bet.
+
 ## Guardrails (paper)
 
 | | |
@@ -202,14 +227,14 @@ npm run check
 npm run e2e
 ```
 
-`npm run check` runs lint, typecheck, 93 unit/integration tests and the 17 rule checks. `npm run e2e` runs 15 flows in `evenhub-simulator` and saves screenshots to `docs/screenshots/`.
+`npm run check` runs lint, typecheck, 103 unit/integration tests and the 20 rule checks. `npm run e2e` runs 15 flows in `evenhub-simulator` and saves screenshots to `docs/screenshots/`.
 
 | Suite | Result | Covers |
 |---|---|---|
 | ESLint + `tsc --noEmit` (strict) | ✅ clean | whole repo |
-| Vitest | ✅ 93/93 | rules brain, ranking tiers and determinism, guardrails, titles that fit the firmware font, every page within G2 limits (≤12 containers, one capture container, no scrollbars, text widths), PNG encoding, live-hub throttle, meaningful change and determinism over the real replay, Display foreground gating and latest-wins, gesture mapping (protobuf zero values), voice WAV, VAD and 10 s cap, full HTTP API incl. no transcript in logs |
-| `npm run check:rules` | ✅ 17/17 | no order endpoints or signing; client talks only to the backend; no keys in `dist/`; no Google sign-in; no audio on disk or transcript logs; foreground pause/refresh; explicit-tap confirm; PAPER on bet screens; no financial-advice wording; ≤1/s live updates; valid `app.json`; contextual menu |
-| `npm run e2e:final` | ✅ 3/3 | UCL final: Arsenal goal → voice bet on PSG → equalizer → shootout → PSG win |
+| Vitest | ✅ 103/103 | rules brain, ranking tiers and determinism, guardrails, titles that fit the firmware font, every page within G2 limits (≤12 containers, one capture container, no scrollbars, text widths), PNG encoding, live-hub throttle, meaningful change and determinism over the real replay, Display foreground gating and latest-wins, gesture mapping (protobuf zero values), voice WAV, VAD and 10 s cap, full HTTP API incl. no transcript in logs, Telegram pairing/alerts/cooldown/mute/share/commands against a fake Bot API, soccer 1X2 cards |
+| `npm run check:rules` | ✅ 20/20 | no order endpoints or signing; Telegram token and Bot API server-side only, no message contents stored, no token in errors; client talks only to the backend; no keys in `dist/`; no Google sign-in; no audio on disk or transcript logs; foreground pause/refresh; explicit-tap confirm; PAPER on bet screens; no financial-advice wording; ≤1/s live updates; valid `app.json`; contextual menu |
+| `npm run e2e:final` | ✅ 3/3 | UCL final: Arsenal goal → friend alerted on Telegram → voice bet on PSG → shared to the watch party → equalizer → shootout → PSG win |
 | `npm run e2e` (evenhub-simulator 0.9.5 automation API) | ✅ 15/15 | launch, navigation (cards, menu, firmware menu, live, signals, topics, portfolio), live replay update + highlight, tap-to-bet with amount change, cool-down block, **voice-to-bet**, voice ask, voice portfolio, exit dialog, **no-live launch** |
 
 The E2E harness (`e2e/sim.ts`) starts the backend in replay mode, Vite, Xvfb (if needed) and the simulator with `--automation-port`. It drives input via `/api/input` and asserts on structured `[oddsup]` console lines.

@@ -11,6 +11,7 @@ export type VoiceAction =
   | { action: 'portfolio' }
   | { action: 'next' }
   | { action: 'back' }
+  | { action: 'share'; ok: boolean; target: string | null; message: string }
   | { action: 'none'; message: string }
 
 export interface VoiceResult {
@@ -34,6 +35,15 @@ export interface Health {
 function apiBase(): string {
   const q = new URLSearchParams(location.search).get('api')
   return (q ?? (import.meta.env.VITE_API_BASE as string | undefined) ?? '').replace(/\/$/, '')
+}
+
+export interface TelegramStatus {
+  enabled: boolean
+  botUsername: string | null
+  linked: boolean
+  username: string | null
+  alerts: boolean
+  shareTarget: string | null
 }
 
 export class Api {
@@ -86,6 +96,12 @@ export class Api {
   saveSettings = (patch: Partial<UserSettings>) => this.req<{ settings: UserSettings; handleResolved: boolean | null }>('PUT', '/v1/settings', patch)
   intent = (text: string, marketId: string | null, focus: number | null) => this.req<VoiceResult>('POST', '/v1/intent', { text, marketId, focus })
   armDemoUtterance = (utterance: string) => this.req<{ ok: true }>('POST', '/v1/demo/voice-test', { utterance })
+  /** Glasses app on screen or not: while away, alerts go to Telegram instead. */
+  presence = (foreground: boolean) => this.req<{ ok: true }>('POST', '/v1/presence', { foreground })
+  telegramStatus = () => this.req<TelegramStatus>('GET', '/v1/telegram/status')
+  telegramPair = () => this.req<{ code: string; deepLink: string | null; botUsername: string | null; expiresAt: number }>('POST', '/v1/telegram/pair')
+  telegramAlerts = (alerts: boolean) => this.req<TelegramStatus>('PUT', '/v1/telegram/settings', { alerts })
+  telegramShare = (betId?: string) => this.req<{ ok: boolean; target: string | null; message: string }>('POST', '/v1/telegram/share', { betId })
 
   async stt(wav: Uint8Array, marketId: string | null, focus: number | null): Promise<VoiceResult> {
     const q = new URLSearchParams()

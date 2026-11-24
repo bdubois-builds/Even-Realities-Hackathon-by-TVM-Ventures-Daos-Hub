@@ -17,6 +17,7 @@ import {
   portfolioPage,
   receiptPage,
   topicsPage,
+  type ShareState,
 } from './pages'
 import { MAX_MS, Recorder } from './voice'
 
@@ -29,7 +30,7 @@ export type Screen =
   | { name: 'topics' }
   | { name: 'portfolio'; data: PortfolioSummary }
   | { name: 'confirm'; quote: PaperQuote; card: Card; note: string | null; busy: boolean; source: 'tap' | 'voice' }
-  | { name: 'receipt'; bet: PaperBet; pulse: number }
+  | { name: 'receipt'; bet: PaperBet; pulse: number; share: ShareState; shareNote: string | null }
   | { name: 'blocked'; block: GuardrailBlock; until: number | null; total: number }
   | { name: 'listening'; hold: boolean; startedAt: number; phase: 'listening' | 'thinking'; echo: string | null }
   | { name: 'message'; head: string; detail: string }
@@ -61,6 +62,8 @@ export class Controller {
   private foreground = true
   private unsubscribe: (() => void) | null = null
   private now: () => number = () => Date.now()
+  /** Telegram linked on the phone → the receipt offers "▼ Share to Telegram". */
+  private telegramLinked = false
 
   constructor(
     private host: GlassesHost,
@@ -92,7 +95,40 @@ export class Controller {
     } catch {
       /* defaults */
     }
+    void this.api.presence(true).catch(() => undefined)
+    void this.refreshTelegram()
     await this.loadRoot()
+  }
+
+  async refreshTelegram(): Promise<void> {
+    try {
+      this.telegramLinked = (await this.api.telegramStatus()).linked
+    } catch {
+      this.telegramLinked = false
+    }
+  }
+
+  /** Called by the phone companion right after linking. */
+  setTelegramLinked(on: boolean): void {
+    this.telegramLinked = on
+    const t = this.top
+    if (t.name === 'receipt' && t.share === 'off' && on) {
+      t.share = 'ready'
+      void this.render()
+    }
+  }
+
+  private async shareReceipt(): Promise<void> {
+    const s = this.top
+    if (s.name !== 'receipt' || s.share !== 'ready') return
+    s.share = 'sending'
+    await this.render()
+    const r = await this.api.telegramShare(s.bet.id).catch(() => null)
+    if (this.top !== s) return
+    s.share = r?.ok ? 'done' : 'failed'
+    s.shareNote = r?.ok ? `Shared to ${r.target ?? 'Telegram'}` : (r?.message ?? 'Share failed')
+    console.log(`[oddsup] telegram share ${r?.ok ? 'ok' : 'failed'} target="${r?.target ?? ''}"`)
+    await this.render()
   }
 
   /** Launch: straight into the single best live market (or top signal), no dashboard. */
@@ -157,6 +193,9 @@ export class Controller {
         if (g.kind === 'double') return this.back()
         return
       case 'receipt':
+        if (g.kind === 'down' && s.share === 'ready') return this.shareReceipt()
+        if (g.kind === 'tap' || g.kind === 'double') return this.back()
+        return
       case 'blocked':
       case 'message':
         if (g.kind === 'tap' || g.kind === 'double') {
@@ -320,7 +359,8 @@ export class Controller {
     }
     console.log(`[oddsup] paper bet placed stake=${r.bet.stake} outcome="${r.bet.outcomeLabel}" price=${r.bet.price}`)
     this.events.onBet?.(r.bet)
-    await this.replaceTop({ name: 'receipt', bet: r.bet, pulse: 0 })
+    await this.refreshTelegram()
+    await this.replaceTop({ name: 'receipt', bet: r.bet, pulse: 0, share: this.telegramLinked ? 'ready' : 'off', shareNote: null })
     this.later(() => {
       const t = this.top
       if (t.name === 'receipt') {
@@ -407,6 +447,15 @@ export class Controller {
         return this.render()
       case 'back':
         return this.render()
+      case 'share': {
+        const t = this.top
+        if (t.name === 'receipt') {
+          t.share = a.ok ? 'done' : 'failed'
+          t.shareNote = a.ok ? `Shared to ${a.target ?? 'Telegram'}` : a.message
+          return this.render()
+        }
+        return this.push({ name: 'message', head: a.ok ? `Shared to ${a.target ?? 'Telegram'}` : a.message, detail: a.ok ? 'Your paper bet is on Telegram' : 'Connect Telegram on your phone' })
+      }
       default:
         return this.push({ name: 'message', head: a.message, detail: 'Hold to try again' })
     }
@@ -498,6 +547,7 @@ export class Controller {
   private async exitForeground(): Promise<void> {
     console.log('[oddsup] foreground exit: pausing draws')
     this.foreground = false
+    void this.api.presence(false).catch(() => undefined)
     this.display.pause()
     if (this.recorder.active) {
       this.stopTicker()
@@ -516,6 +566,7 @@ export class Controller {
     if (this.foreground) return
     console.log('[oddsup] foreground enter: refreshing once')
     this.foreground = true
+    void this.api.presence(true).catch(() => undefined)
     await this.refreshTop()
     this.syncStream()
     await this.display.resume(this.pageFor(this.top))
@@ -591,7 +642,7 @@ export class Controller {
       case 'confirm':
         return confirmPage(s.quote, s.card, s.note)
       case 'receipt':
-        return receiptPage(s.bet, s.pulse)
+        return receiptPage(s.bet, s.pulse, s.share, s.shareNote)
       case 'blocked': {
         const left = s.until ? Math.max(0, s.until - this.now()) : 0
         if (s.until && left > 0) this.later(() => void this.render(), 1000)

@@ -153,15 +153,19 @@ export function confirmPage(q: PaperQuote, card: Card, note: string | null): Pag
   }
 }
 
-export function receiptPage(b: PaperBet, pulse: number): Page {
+export type ShareState = 'off' | 'ready' | 'sending' | 'done' | 'failed'
+
+export function receiptPage(b: PaperBet, pulse: number, share: ShareState = 'off', shareNote: string | null = null): Page {
+  const detail =
+    share === 'sending' ? 'Sharing to Telegram…' : share === 'done' || share === 'failed' ? (shareNote ?? '') : `${money(b.stake)} on ${b.outcomeLabel} at ${cents(b.price)}`
   return {
     layout: 'center',
     texts: [
       evt(),
       title('Paper bet placed'),
       chip('PAPER', true),
-      fact(centered(`${money(b.stake)} on ${b.outcomeLabel} at ${cents(b.price)}`, FACT_MAX_PX)),
-      foot(`${G.tap} Done`),
+      fact(centered(detail, FACT_MAX_PX), share === 'done' ? 4 : 3),
+      foot(share === 'ready' ? `${G.tap} Done   ${G.down} Share to Telegram` : `${G.tap} Done`),
     ],
     images: [img(ID.center, 'center', CENTER_BOX, receiptScene(pulse), `receipt|${pulse}`, 2)],
     menu: MENU_ITEMS,

@@ -72,8 +72,12 @@ function chunk(type: string, data: Uint8Array): Uint8Array {
   return out
 }
 
-/** Encode pixels as PNG. `channels` 1 = greyscale, 4 = RGBA. */
-export function encodePng(pixels: Uint8Array, width: number, height: number, channels: 1 | 4 = 1): Uint8Array {
+/**
+ * Encode pixels as PNG. `channels` 1 = greyscale, 4 = RGBA. Pass `deflate`
+ * (a zlib-format compressor, e.g. node:zlib deflateSync) for compressed output;
+ * otherwise stored blocks are used (fine for the small glasses frames).
+ */
+export function encodePng(pixels: Uint8Array, width: number, height: number, channels: 1 | 4 = 1, deflate?: (raw: Uint8Array) => Uint8Array): Uint8Array {
   const stride = width * channels
   const raw = new Uint8Array((stride + 1) * height)
   for (let y = 0; y < height; y++) {
@@ -84,7 +88,7 @@ export function encodePng(pixels: Uint8Array, width: number, height: number, cha
   const parts = [
     new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
     chunk('IHDR', ihdr),
-    chunk('IDAT', zlibStored(raw)),
+    chunk('IDAT', deflate ? deflate(raw) : zlibStored(raw)),
     chunk('IEND', new Uint8Array(0)),
   ]
   const total = parts.reduce((s, p) => s + p.length, 0)

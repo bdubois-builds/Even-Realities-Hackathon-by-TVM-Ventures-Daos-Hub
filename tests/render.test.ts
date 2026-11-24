@@ -38,6 +38,8 @@ const pages: Array<[string, Page]> = [
   ['card-highlight', cardPage({ card, index: 3, total: 8, curve: [0.6, 0.7], pulse: 0, highlight: 'Touchdown Bengals 17–7', delta: null, root: false })],
   ['confirm', confirmPage(quote, card, null)],
   ['receipt', receiptPage(bet, 1)],
+  ['receipt-share', receiptPage(bet, 0, 'ready')],
+  ['receipt-shared', receiptPage(bet, 1, 'done', 'Shared to Final watch party')],
   ['blocked', blockedPage({ ok: false, code: 'COOLDOWN', message: 'Cool-down 14s', retryInSec: 14 }, 0.3)],
   ['listening', listeningPage({ secondsLeft: 9, levels: [0.1, 0.5, 0.9], hold: true, phase: 'listening' })],
   ['thinking', listeningPage({ secondsLeft: 0, levels: [0], hold: false, phase: 'thinking', echo: 'Bet $10 bucks' })],

@@ -56,6 +56,7 @@ async function main(): Promise<void> {
   console.log(`[oddsup] host=${host.kind} demo=${health?.demo ?? 'offline'} stt=${health?.stt ?? '-'} brain=${health?.brain ?? '-'}`)
   await ctl.start()
   await phone.refresh()
+  await phone.refreshTelegram()
   console.log('[oddsup] APP_READY')
   ;(window as unknown as { oddsup?: unknown }).oddsup = { ctl, display, api }
 }

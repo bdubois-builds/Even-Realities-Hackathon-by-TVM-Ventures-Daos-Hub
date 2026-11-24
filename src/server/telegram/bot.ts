@@ -1,0 +1,372 @@
+import { randomInt } from 'node:crypto'
+import { deflateSync } from 'node:zlib'
+import { cents, money, pct } from '../../shared/format'
+import type { Gray4 } from '../../shared/render/canvas'
+import { encodePng, levelsToGreenRgba } from '../../shared/render/png'
+import { betCardImage, marketCardImage, portfolioCardImage } from '../../shared/render/share-card'
+import type { Card, LiveUpdate, Market, PaperBet, Topic } from '../../shared/types'
+import type { Clock } from '../clock'
+import type { Db } from '../db'
+import type { LiveHub } from '../live/hub'
+import type { Presence } from '../presence'
+import type { Service } from '../service'
+import type { InlineButton, ReplyMarkup, TelegramApi, TgCallbackQuery, TgMessage, TgUpdate } from './api'
+
+// OddsUp's "outside the glasses" layer, built on the official Bot API only:
+//   • pairing: the phone gets a deep link t.me/<bot>?start=<code> → one tap links
+//     the glasses session to a Telegram chat (no Google sign-in, no passwords);
+//   • alerts: when the glasses app is NOT on screen, a goal / big swing / result
+//     on a market you hold arrives here as the exact glasses card;
+//   • share: one swipe (or "share it") on the glasses posts your paper bet to
+//     your watch-party group;
+//   • /odds /live /portfolio for friends without glasses.
+// Privacy: only chat/user ids and preferences are stored; message texts and
+// command arguments are never stored or logged.
+
+const PAIR_TTL_MS = 10 * 60_000
+const MUTE_MS = 2 * 3600_000
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
+
+const TOPIC_EMOJI: Partial<Record<Topic, string>> = {
+  soccer: '⚽',
+  nba: '🏀',
+  nfl: '🏈',
+  nhl: '🏒',
+  mlb: '⚾',
+  tennis: '🎾',
+  crypto: '🪙',
+  politics: '🏛️',
+}
+
+export interface TelegramStatus {
+  enabled: boolean
+  botUsername: string | null
+  linked: boolean
+  username: string | null
+  alerts: boolean
+  shareTarget: string | null
+}
+
+interface LinkRow {
+  user_id: string
+  chat_id: string
+  tg_user_id: string | null
+  username: string | null
+  alerts: number
+  share_chat_id: string | null
+  share_title: string | null
+}
+
+export class TelegramBot {
+  username: string | null
+  private offset = 0
+  private polling = false
+  private lastAlert = new Map<string, number>()
+  /** Every outbound message (most recent last) — used by tests and the demo. */
+  readonly outbox: Array<{ chatId: string; kind: 'text' | 'photo'; text: string }> = []
+
+  constructor(
+    private api: TelegramApi,
+    private db: Db,
+    private service: Service,
+    hub: LiveHub,
+    private presence: Presence,
+    private clock: Clock,
+    private opts: { botUsername?: string | null; alertCooldownSec: number; log?: (l: string) => void },
+  ) {
+    this.username = opts.botUsername ?? null
+    hub.subscribe((u) => {
+      if (u.highlight) void this.alert(u).catch((e) => this.log(`alert failed: ${(e as Error).message}`))
+    })
+  }
+
+  private log(line: string): void {
+    ;(this.opts.log ?? console.log)(`telegram ${line}`)
+  }
+
+  async init(): Promise<void> {
+    const me = await this.api.getMe()
+    this.username = this.opts.botUsername ?? me.username ?? null
+    await this.api
+      .setMyCommands([
+        { command: 'odds', description: 'Odds for a team or market, e.g. /odds psg' },
+        { command: 'live', description: 'Live games right now' },
+        { command: 'portfolio', description: 'Your paper portfolio' },
+        { command: 'alerts', description: 'Alerts when your glasses are off: /alerts on|off' },
+        { command: 'watchparty', description: 'In a group: post shared paper bets here' },
+        { command: 'help', description: 'What OddsUp can do' },
+      ])
+      .catch(() => undefined)
+    this.log(`ready as @${this.username ?? '?'}`)
+  }
+
+  // ------------------------------------------------------------ polling / webhook
+  startPolling(): void {
+    if (this.polling) return
+    this.polling = true
+    const loop = async () => {
+      while (this.polling) {
+        try {
+          const updates = await this.api.getUpdates(this.offset)
+          for (const u of updates) {
+            this.offset = Math.max(this.offset, u.update_id + 1)
+            await this.handleUpdate(u).catch((e) => this.log(`update failed: ${(e as Error).message}`))
+          }
+        } catch (e) {
+          this.log(`poll error: ${(e as Error).message}`)
+          await new Promise((r) => setTimeout(r, 3000))
+        }
+      }
+    }
+    void loop()
+  }
+
+  stop(): void {
+    this.polling = false
+  }
+
+  async handleUpdate(u: TgUpdate): Promise<void> {
+    if (u.message?.text) return this.onMessage(u.message)
+    if (u.callback_query) return this.onCallback(u.callback_query)
+  }
+
+  // ------------------------------------------------------------ pairing & status
+  createPairing(userId: string): { code: string; deepLink: string | null; botUsername: string | null; expiresAt: number } {
+    const now = this.clock.now()
+    this.db.prepare('DELETE FROM telegram_pairing WHERE user_id = ? OR expires_at < ?').run(userId, now)
+    let code = ''
+    for (let i = 0; i < 6; i++) code += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]
+    const expiresAt = now + PAIR_TTL_MS
+    this.db.prepare('INSERT INTO telegram_pairing (code, user_id, expires_at) VALUES (?, ?, ?)').run(code, userId, expiresAt)
+    return { code, deepLink: this.username ? `https://t.me/${this.username}?start=${code}` : null, botUsername: this.username, expiresAt }
+  }
+
+  private link(userId: string): LinkRow | undefined {
+    return this.db.prepare('SELECT * FROM telegram_links WHERE user_id = ?').get(userId) as LinkRow | undefined
+  }
+
+  private linkByTelegramUser(tgUserId: number | undefined): LinkRow | undefined {
+    if (tgUserId == null) return undefined
+    return this.db.prepare('SELECT * FROM telegram_links WHERE tg_user_id = ?').get(String(tgUserId)) as LinkRow | undefined
+  }
+
+  status(userId: string): TelegramStatus {
+    const l = this.link(userId)
+    return {
+      enabled: true,
+      botUsername: this.username,
+      linked: Boolean(l),
+      username: l?.username ?? null,
+      alerts: Boolean(l?.alerts),
+      shareTarget: l ? (l.share_title ?? 'your private chat') : null,
+    }
+  }
+
+  setAlerts(userId: string, on: boolean): TelegramStatus {
+    this.db.prepare('UPDATE telegram_links SET alerts = ? WHERE user_id = ?').run(on ? 1 : 0, userId)
+    return this.status(userId)
+  }
+
+  // ------------------------------------------------------------ inbound messages
+  private async send(chatId: string | number, text: string, markup?: ReplyMarkup): Promise<void> {
+    this.outbox.push({ chatId: String(chatId), kind: 'text', text })
+    await this.api.sendMessage(chatId, text, markup)
+  }
+
+  private async sendCard(chatId: string | number, img: Gray4, caption: string, markup?: ReplyMarkup): Promise<void> {
+    const big = img.scaled(2)
+    const png = encodePng(levelsToGreenRgba(big.toLevels()), big.w, big.h, 4, (raw) => new Uint8Array(deflateSync(raw, { level: 6 })))
+    this.outbox.push({ chatId: String(chatId), kind: 'photo', text: caption })
+    await this.api.sendPhoto(chatId, png, caption, markup)
+  }
+
+  private async onMessage(m: TgMessage): Promise<void> {
+    const text = (m.text ?? '').trim()
+    if (!text.startsWith('/')) {
+      if (m.chat.type === 'private') await this.send(m.chat.id, 'Try /odds psg, /live or /portfolio. Pair your glasses from the OddsUp phone screen.')
+      return
+    }
+    const [head = '', ...rest] = text.split(/\s+/)
+    const cmd = head.slice(1).split('@')[0]!.toLowerCase()
+    const arg = rest.join(' ').trim()
+    // Command name only — never the arguments.
+    this.log(`cmd=/${cmd} chat=${m.chat.type}`)
+    const linked = this.linkByTelegramUser(m.from?.id)
+    switch (cmd) {
+      case 'start':
+      case 'link':
+        if (arg) return this.pair(m, arg.toUpperCase())
+        return this.send(
+          m.chat.id,
+          'OddsUp puts the Polymarket market you care about on your Even G2 glasses (paper trading only).\n\nOpen OddsUp on your phone → Connect Telegram to link this chat. Then try /odds psg or /live.',
+        )
+      case 'help':
+        return this.send(
+          m.chat.id,
+          '/odds <team or market> · /live · /portfolio · /alerts on|off · /watchparty (in a group) · /unlink\n\nPaper trading only: no real orders, no funds, not financial advice.',
+        )
+      case 'odds':
+        return this.odds(m, arg, linked?.user_id ?? null)
+      case 'live':
+        return this.live(m, linked?.user_id ?? null)
+      case 'portfolio':
+        if (!linked) return this.send(m.chat.id, 'Link your glasses first: OddsUp phone screen → Connect Telegram.')
+        return this.portfolio(m.chat.id, linked.user_id)
+      case 'alerts': {
+        if (!linked) return this.send(m.chat.id, 'Link your glasses first: OddsUp phone screen → Connect Telegram.')
+        const on = !/^(off|stop|0|no)$/i.test(arg)
+        this.setAlerts(linked.user_id, on)
+        return this.send(m.chat.id, on ? '🔔 Alerts on: goals, big swings and results on your markets, only while your glasses app is off.' : '🔕 Alerts off.')
+      }
+      case 'watchparty':
+        if (m.chat.type === 'private') return this.send(m.chat.id, 'Use /watchparty inside a group (add me to the group first).')
+        if (!linked) return this.send(m.chat.id, 'Only a linked OddsUp user can pick this group. Link from the OddsUp phone screen first.')
+        this.db.prepare('UPDATE telegram_links SET share_chat_id = ?, share_title = ? WHERE user_id = ?').run(String(m.chat.id), m.chat.title ?? 'this group', linked.user_id)
+        return this.send(m.chat.id, `🟢 Watch party set. Paper bets ${linked.username ? `@${linked.username}` : 'you'} share from the glasses will post here.`)
+      case 'unlink':
+        if (!linked) return this.send(m.chat.id, 'Nothing to unlink.')
+        this.db.prepare('DELETE FROM telegram_links WHERE user_id = ?').run(linked.user_id)
+        return this.send(m.chat.id, 'Unlinked. Your glasses stay paired to the OddsUp app; Telegram alerts stop.')
+      default:
+        return this.send(m.chat.id, 'Unknown command. /help')
+    }
+  }
+
+  private async pair(m: TgMessage, code: string): Promise<void> {
+    if (m.chat.type !== 'private') return this.send(m.chat.id, 'Open the link in a private chat with me to pair your glasses.')
+    const row = this.db.prepare('SELECT user_id, expires_at FROM telegram_pairing WHERE code = ?').get(code) as { user_id: string; expires_at: number } | undefined
+    if (!row || row.expires_at < this.clock.now()) return this.send(m.chat.id, 'That pairing code expired. Get a fresh one on the OddsUp phone screen.')
+    const prev = this.link(row.user_id)
+    this.db
+      .prepare(
+        `INSERT INTO telegram_links (user_id, chat_id, tg_user_id, username, alerts, share_chat_id, share_title, linked_at)
+         VALUES (?, ?, ?, ?, 1, ?, ?, ?)
+         ON CONFLICT(user_id) DO UPDATE SET chat_id = excluded.chat_id, tg_user_id = excluded.tg_user_id, username = excluded.username, linked_at = excluded.linked_at`,
+      )
+      .run(row.user_id, String(m.chat.id), m.from ? String(m.from.id) : null, m.from?.username ?? m.from?.first_name ?? null, prev?.share_chat_id ?? null, prev?.share_title ?? null, this.clock.now())
+    this.db.prepare('DELETE FROM telegram_pairing WHERE code = ?').run(code)
+    this.log('linked')
+    await this.send(
+      m.chat.id,
+      '✅ Glasses linked to OddsUp.\n\n• When your glasses app is off, goals, big swings and results on your markets land here.\n• Swipe ▼ on a paper bet receipt (or say "share it") to post it to your watch party. Set one with /watchparty in a group.\n\nPaper trading only.',
+    )
+  }
+
+  private polymarketButton(market: Market): InlineButton {
+    return { text: 'View on Polymarket ↗', url: `https://polymarket.com/event/${encodeURIComponent(market.eventSlug)}` }
+  }
+
+  private caption(card: Card, lead?: string): string {
+    const m = card.market
+    const o = m.outcomes[card.focus]!
+    const emoji = TOPIC_EMOJI[m.topics[0] as Topic] ?? '📈'
+    const line = `${emoji} ${card.title} — ${o.label} ${pct(o.price)}% · ${card.fact}`
+    return lead ? `${lead}\n${line}` : line
+  }
+
+  private async odds(m: TgMessage, query: string, userId: string | null): Promise<void> {
+    const uid = userId ?? 'telegram-guest'
+    const card = query ? await this.service.ask(uid, query, null) : (await this.service.launch(uid)).cards[0]
+    if (!card) return this.send(m.chat.id, `No open market found${query ? ' for that' : ''}. Try /live.`)
+    const curve = await this.service.store.curve(card.market.id, card.focus)
+    await this.sendCard(m.chat.id, marketCardImage(card, curve), this.caption(card), { inline_keyboard: [[this.polymarketButton(card.market)]] })
+  }
+
+  private async live(m: TgMessage, userId: string | null): Promise<void> {
+    const cards = (await this.service.liveCards(userId ?? 'telegram-guest')).slice(0, 5)
+    if (!cards.length) return this.send(m.chat.id, 'Nothing live right now. Try /odds <team>.')
+    const top = cards[0]!
+    const curve = await this.service.store.curve(top.market.id, top.focus)
+    const list = cards.map((c) => `• ${c.title} — ${c.heroLabel} ${pct(c.market.outcomes[c.focus]!.price)}% · ${c.fact}`).join('\n')
+    await this.sendCard(m.chat.id, marketCardImage(top, curve), `🔴 Live on Polymarket\n${list}`.slice(0, 1024), { inline_keyboard: [[this.polymarketButton(top.market)]] })
+  }
+
+  private async portfolio(chatId: number | string, userId: string): Promise<void> {
+    const p = await this.service.portfolio(userId)
+    const lines = p.bets
+      .filter((b) => b.status === 'open')
+      .slice(0, 6)
+      .map((b) => `• ${money(b.stake)} on ${b.outcomeLabel} at ${cents(b.price)} — ${b.title}`)
+    await this.sendCard(chatId, portfolioCardImage(p), [`📒 Paper portfolio (PAPER — not real money)`, ...lines].join('\n').slice(0, 1024))
+  }
+
+  private async onCallback(q: TgCallbackQuery): Promise<void> {
+    const linked = this.linkByTelegramUser(q.from.id)
+    if (q.data?.startsWith('mute:') && linked) {
+      // The key is a game key (all markets of that match) or a market id.
+      this.db
+        .prepare('INSERT INTO telegram_mutes (user_id, market_id, until) VALUES (?, ?, ?) ON CONFLICT(user_id, market_id) DO UPDATE SET until = excluded.until')
+        .run(linked.user_id, q.data.slice(5), this.clock.now() + MUTE_MS)
+      await this.api.answerCallbackQuery(q.id, 'Muted for 2 hours')
+      return
+    }
+    await this.api.answerCallbackQuery(q.id, 'OddsUp')
+  }
+
+  // ------------------------------------------------------------ share from the glasses
+  async shareBet(userId: string, betId?: string | null): Promise<{ ok: boolean; target: string | null; message: string }> {
+    const l = this.link(userId)
+    if (!l) return { ok: false, target: null, message: 'Link Telegram on your phone' }
+    const row = (
+      betId
+        ? this.db.prepare('SELECT id FROM paper_bets WHERE user_id = ? AND id = ?').get(userId, betId)
+        : this.db.prepare('SELECT id FROM paper_bets WHERE user_id = ? ORDER BY placed_at DESC LIMIT 1').get(userId)
+    ) as { id: string } | undefined
+    if (!row) return { ok: false, target: null, message: 'No paper bet to share' }
+    const bet = (await this.service.portfolio(userId)).bets.find((b) => b.id === row.id) as PaperBet
+    const market = this.service.store.get(bet.marketId)
+    const title = market?.kind === 'moneyline' ? `${bet.outcomeLabel} to win` : bet.outcomeLabel
+    const where = market ? (await this.service.cardFor(market, market.live ? 'live' : 'signal', userId)).fact : ''
+    const matchTitle = market ? (await this.service.cardFor(market, 'live', userId)).title : bet.title
+    const fact = [matchTitle, where].filter(Boolean).join(' · ')
+    const who = l.username ? `@${l.username}` : 'A friend'
+    const payout = Math.floor(bet.shares * 100) / 100
+    const caption = `🟢 ${who} placed a PAPER bet from their Even G2 glasses:\n${money(bet.stake)} on ${bet.outcomeLabel} at ${cents(bet.price)} — pays ${money(payout, { cents: true })} if right\n${fact}\n(Paper trading — not real money)`
+    const target = l.share_chat_id ?? l.chat_id
+    await this.sendCard(target, betCardImage(bet, title, fact), caption, market ? { inline_keyboard: [[this.polymarketButton(market)]] } : undefined)
+    this.log('shared bet')
+    return { ok: true, target: l.share_title ?? 'Telegram', message: `Shared to ${l.share_title ?? 'Telegram'}` }
+  }
+
+  // ------------------------------------------------------------ alerts while the glasses are away
+  async alert(u: LiveUpdate): Promise<number> {
+    const market = this.service.store.get(u.marketId)
+    if (!market) return 0
+    const now = this.clock.now()
+    // One alert per real-world game: a goal moves the match odds AND the winner
+    // market, but the fan should get a single message.
+    const game = this.service.store.gameKey(market.id)
+    const final = /^Final/.test(u.highlight ?? '')
+    const links = this.db.prepare('SELECT * FROM telegram_links WHERE alerts = 1').all() as unknown as LinkRow[]
+    let sent = 0
+    for (const l of links) {
+      if (this.presence.isWatching(l.user_id)) continue // the glasses already show it
+      const muted = this.db.prepare('SELECT MAX(until) AS until FROM telegram_mutes WHERE user_id = ? AND market_id IN (?, ?)').get(l.user_id, game, market.id) as { until: number | null }
+      if (muted.until != null && muted.until > now) continue
+      const key = `${l.user_id}|${game}${final ? '|final' : ''}`
+      const prev = this.lastAlert.get(key)
+      if (prev != null && (final || now - prev < this.opts.alertCooldownSec * 1000)) continue
+      this.lastAlert.set(key, now) // reserve before any await, so concurrent updates can't double-send
+      const signals = await this.service.userSignals(l.user_id)
+      const holdsWallet = signals.walletPositions.some((p) => p.conditionId === market.conditionId || market.legs?.some((x) => x.conditionId === p.conditionId))
+      const paper = signals.openPaper.filter((p) => p.marketId === market.id)
+      if (!holdsWallet && !paper.length) {
+        if (prev == null) this.lastAlert.delete(key)
+        else this.lastAlert.set(key, prev)
+        continue
+      }
+      const bets = (await this.service.portfolio(l.user_id)).bets.filter((b) => b.marketId === market.id && b.status === 'open')
+      // Feature the side this fan actually backed (paper bet first, then wallet).
+      const card = await this.service.cardFor(market, market.live ? 'live' : 'signal', l.user_id, bets[0]?.outcomeIndex)
+      const curve = await this.service.store.curve(market.id, card.focus)
+      const betLine = bets.length ? `Your paper: ${bets.map((b) => `${money(b.stake)} on ${b.outcomeLabel} at ${cents(b.price)}`).join(', ')}` : 'In your Polymarket wallet'
+      const lead = `${TOPIC_EMOJI[market.topics[0] as Topic] ?? '📈'} ${u.highlight}`
+      await this.sendCard(l.chat_id, marketCardImage(card, curve, u.highlight ?? card.fact), `${lead}\n${this.caption(card)}\n${betLine}\n(Your glasses app is off — open OddsUp to follow live.)`, {
+        inline_keyboard: [[{ text: '🔕 Mute this game', callback_data: `mute:${game}` }, this.polymarketButton(market)]],
+      })
+      sent++
+    }
+    if (sent) this.log(`alerts sent=${sent}`)
+    return sent
+  }
+}

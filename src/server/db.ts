@@ -68,10 +68,34 @@ export function openDb(path: string): Db {
       status TEXT NOT NULL DEFAULT 'open'
     );
     CREATE INDEX IF NOT EXISTS bets_user ON paper_bets(user_id, placed_at);
+    -- Telegram: only chat/user ids and preferences. Message contents are never stored.
+    CREATE TABLE IF NOT EXISTS telegram_links (
+      user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+      chat_id TEXT NOT NULL,
+      tg_user_id TEXT,
+      username TEXT,
+      alerts INTEGER NOT NULL DEFAULT 1,
+      share_chat_id TEXT,
+      share_title TEXT,
+      linked_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS telegram_pairing (
+      code TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      expires_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS telegram_mutes (
+      user_id TEXT NOT NULL,
+      market_id TEXT NOT NULL,
+      until INTEGER NOT NULL,
+      PRIMARY KEY (user_id, market_id)
+    );
   `)
   return db
 }
 
 export function resetDb(db: Db): void {
-  db.exec('DELETE FROM paper_bets; DELETE FROM quotes; DELETE FROM history; DELETE FROM settings; DELETE FROM sessions; DELETE FROM users;')
+  db.exec(
+    'DELETE FROM telegram_mutes; DELETE FROM telegram_pairing; DELETE FROM telegram_links; DELETE FROM paper_bets; DELETE FROM quotes; DELETE FROM history; DELETE FROM settings; DELETE FROM sessions; DELETE FROM users;',
+  )
 }

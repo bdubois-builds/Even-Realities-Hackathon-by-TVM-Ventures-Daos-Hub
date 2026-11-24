@@ -24,6 +24,14 @@ export interface Config {
   openrouterKey: string | null
   openrouterModel: string
   fixturesDir: string
+  /** Telegram bot (server-side only). Token from @BotFather. */
+  telegramToken: string | null
+  telegramMode: 'off' | 'polling' | 'webhook'
+  telegramApiBase: string
+  telegramWebhookSecret: string | null
+  telegramBotUsername: string | null
+  /** Min seconds between two Telegram alerts for the same user and market. */
+  alertCooldownSec: number
 }
 
 function pick<T extends string>(v: string | undefined, allowed: readonly T[], dflt: T): T {
@@ -48,5 +56,11 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     openrouterKey: env.OPENROUTER_API_KEY || null,
     openrouterModel: env.OPENROUTER_MODEL ?? 'anthropic/claude-haiku-4.5',
     fixturesDir: env.FIXTURES_DIR ?? 'fixtures',
+    telegramToken: env.TELEGRAM_BOT_TOKEN || null,
+    telegramMode: env.TELEGRAM_BOT_TOKEN ? pick(env.TELEGRAM_MODE, ['off', 'polling', 'webhook'] as const, env.TELEGRAM_WEBHOOK_SECRET ? 'webhook' : 'polling') : 'off',
+    telegramApiBase: (env.TELEGRAM_API_BASE ?? 'https://api.telegram.org').replace(/\/$/, ''),
+    telegramWebhookSecret: env.TELEGRAM_WEBHOOK_SECRET || null,
+    telegramBotUsername: env.TELEGRAM_BOT_USERNAME || null,
+    alertCooldownSec: Math.max(0, Number(env.ALERT_COOLDOWN_SEC ?? 300)),
   }
 }

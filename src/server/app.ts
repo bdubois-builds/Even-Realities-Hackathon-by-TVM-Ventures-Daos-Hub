@@ -1,6 +1,9 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http'
 import type { LiveUpdate } from '../shared/types'
 import type { Config } from './config'
+import type { Presence } from './presence'
+import type { TelegramBot } from './telegram/bot'
+import type { TgUpdate } from './telegram/api'
 import type { LiveHub } from './live/hub'
 import type { Service } from './service'
 import { MAX_WAV_BYTES, parseWav, SttError, type MockStt, type SttProviderImpl } from './stt'
@@ -15,6 +18,8 @@ export interface AppDeps {
   stt: SttProviderImpl
   mockStt: MockStt
   demo?: { reset: () => void; state: () => Record<string, unknown> }
+  presence?: Presence
+  telegram?: TelegramBot | null
   log?: (line: string) => void
 }
 
@@ -145,6 +150,38 @@ export function createApp(deps: AppDeps): Server {
   })
 
   route('GET', '/v1/portfolio', (c) => service.portfolio(need(c.userId)))
+
+  // Glasses app on screen or not (FOREGROUND_ENTER / FOREGROUND_EXIT): routes alerts to Telegram while away.
+  route('POST', '/v1/presence', async (c) => {
+    const b = (await c.body()) as { foreground?: boolean }
+    deps.presence?.setForeground(need(c.userId), b?.foreground !== false)
+    return { ok: true }
+  })
+
+  // ---- Telegram (bot token stays on the server; the WebView only sees these routes)
+  const tg = () => {
+    if (!deps.telegram) throw new HttpErr(503, 'Telegram bot not configured on the backend')
+    return deps.telegram
+  }
+  route('GET', '/v1/telegram/status', (c) => (deps.telegram ? deps.telegram.status(need(c.userId)) : { enabled: false, botUsername: null, linked: false, username: null, alerts: false, shareTarget: null }))
+  route('POST', '/v1/telegram/pair', (c) => tg().createPairing(need(c.userId)))
+  route('PUT', '/v1/telegram/settings', async (c) => {
+    const b = (await c.body()) as { alerts?: boolean }
+    return tg().setAlerts(need(c.userId), b?.alerts !== false)
+  })
+  route('POST', '/v1/telegram/share', async (c) => {
+    const b = ((await c.body()) ?? {}) as { betId?: string }
+    tg()
+    return service.share(need(c.userId), b.betId ?? null)
+  })
+  if (cfg.telegramMode === 'webhook' && cfg.telegramWebhookSecret) {
+    const secret = cfg.telegramWebhookSecret
+    route('POST', '/v1/telegram/webhook/:secret', async (c) => {
+      if (c.params.secret !== secret) throw new HttpErr(404, 'not found')
+      await tg().handleUpdate((await c.body()) as TgUpdate)
+      return { ok: true }
+    }, false)
+  }
   route('GET', '/v1/settings', (c) => ({ settings: service.getSettings(need(c.userId)) }))
   route('PUT', '/v1/settings', async (c) => service.updateSettings(need(c.userId), ((await c.body()) ?? {}) as never))
 
@@ -160,6 +197,12 @@ export function createApp(deps: AppDeps): Server {
       return { ok: true }
     }, false)
     route('GET', '/v1/demo/state', () => deps.demo?.state() ?? {}, false)
+    // Demo/E2E only: a pairing code for the simulator's glasses session (stands in for the phone's "Connect Telegram").
+    route('POST', '/v1/demo/telegram-pair', () => {
+      const uid = service.latestUserId()
+      if (!uid) throw new HttpErr(404, 'no session yet')
+      return tg().createPairing(uid)
+    }, false)
   }
 
   const server = createServer(async (req, res) => {
@@ -194,8 +237,10 @@ export function createApp(deps: AppDeps): Server {
         res.write(`event: update\ndata: ${JSON.stringify(u)}\n\n`)
       }
       const unsub = hub.subscribe(send)
+      deps.presence?.streamOpened(userId)
       const ka = setInterval(() => res.write(': keep-alive\n\n'), 15_000)
       req.on('close', () => {
+        deps.presence?.streamClosed(userId)
         unsub()
         clearInterval(ka)
       })
@@ -239,8 +284,8 @@ export function createApp(deps: AppDeps): Server {
       res.writeHead(status, { 'content-type': 'application/json' })
       res.end(JSON.stringify({ error: status === 500 ? 'internal error' : (err as Error).message }))
     } finally {
-      // Paths only: no query strings (tokens) and no bodies (voice) are ever logged.
-      if (url.pathname !== '/v1/health') log(`${req.method} ${url.pathname} ${status} ${Date.now() - started}ms`)
+      // Paths only: no query strings (tokens) and no bodies (voice) are ever logged; webhook secrets are masked.
+      if (url.pathname !== '/v1/health') log(`${req.method} ${url.pathname.replace(/(\/webhook\/)[^/]+/, '$1***')} ${status} ${Date.now() - started}ms`)
     }
   })
   return server

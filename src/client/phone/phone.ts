@@ -2,7 +2,7 @@ import { OsEventTypeList } from '@evenrealities/even_hub_sdk'
 import { cents, money, pct, signedMoney } from '../../shared/format'
 import { TOPIC_LABEL } from '../../shared/topics'
 import { TOPICS, type Card, type PortfolioSummary, type Topic, type UserSettings } from '../../shared/types'
-import type { Api, Health } from '../api'
+import type { Api, Health, TelegramStatus } from '../api'
 import type { Controller, Screen } from '../glasses/controller'
 import type { Page } from '../glasses/display'
 import { type BrowserHost, type GlassesHost } from '../glasses/host'
@@ -40,6 +40,66 @@ export class PhoneUi {
     this.ctl = ctl
   }
 
+  private tgPoll: number | null = null
+
+  async refreshTelegram(): Promise<void> {
+    try {
+      this.renderTelegram(await this.api.telegramStatus())
+    } catch {
+      /* offline */
+    }
+  }
+
+  private renderTelegram(st: TelegramStatus, pairing?: { code: string; deepLink: string | null; botUsername: string | null }): void {
+    const el = this.root.querySelector('#tg')!
+    if (!st.enabled) {
+      el.innerHTML = `<div class="empty">Telegram isn't set up on this backend yet (the bot token is configured server-side).</div>`
+      return
+    }
+    if (st.linked) {
+      el.innerHTML = `
+        <div class="row"><div><div class="t">Linked${st.username ? ` as @${esc(st.username)}` : ''}</div><div class="s">via @${esc(st.botUsername ?? 'bot')}</div></div><div class="v up">●</div></div>
+        <div class="row"><div><div class="t">Alerts when your glasses are off</div><div class="s">Goals, big swings and results on your markets. The G2 shows no background alerts, so they come here.</div></div>
+          <button class="chip ${st.alerts ? 'on' : ''}" id="tg-alerts">${st.alerts ? 'On' : 'Off'}</button></div>
+        <div class="row"><div><div class="t">Watch party</div><div class="s">${esc(st.shareTarget ?? '')} · swipe ▼ on a receipt or say “share it”. Type /watchparty in a group to post there.</div></div></div>`
+      el.querySelector('#tg-alerts')?.addEventListener('click', async () => {
+        const next = await this.api.telegramAlerts(!st.alerts).catch(() => null)
+        if (next) this.renderTelegram(next)
+      })
+      return
+    }
+    el.innerHTML = pairing
+      ? `<div class="q">Code <b style="letter-spacing:0.12em">${esc(pairing.code)}</b></div>
+         <div class="note">Tap below and press <b>Start</b> in Telegram, or send <b>/start ${esc(pairing.code)}</b> to @${esc(pairing.botUsername ?? 'the bot')}. Valid 10 minutes.</div>
+         ${pairing.deepLink ? `<a class="btn primary" style="display:inline-block;margin-top:12px;text-decoration:none" href="${esc(pairing.deepLink)}" target="_blank" rel="noopener">Open Telegram</a>` : ''}`
+      : `<div class="note" style="margin-top:0">Link a Telegram chat: alerts when your glasses are off, share paper bets to your watch-party group, /odds for friends without glasses. No sign-in or password, and only your chat id is stored.</div>
+         <button class="btn primary" id="tg-connect" style="margin-top:12px">Connect Telegram</button>`
+    el.querySelector('#tg-connect')?.addEventListener('click', async () => {
+      const p = await this.api.telegramPair().catch(() => null)
+      if (!p) return this.toast('Telegram unavailable')
+      this.renderTelegram(st, p)
+      if (p.deepLink) window.open(p.deepLink, '_blank')
+      this.watchLink(p.expiresAt)
+    })
+  }
+
+  /** Poll until the bot confirms the link (or the code expires). */
+  private watchLink(until: number): void {
+    if (this.tgPoll) clearInterval(this.tgPoll)
+    this.tgPoll = window.setInterval(async () => {
+      const st = await this.api.telegramStatus().catch(() => null)
+      if (st?.linked || Date.now() > until) {
+        clearInterval(this.tgPoll!)
+        this.tgPoll = null
+        if (st?.linked) {
+          this.toast('Telegram linked')
+          this.ctl?.setTelegramLinked(true)
+        }
+        if (st) this.renderTelegram(st)
+      }
+    }, 2500)
+  }
+
   private shell(): string {
     const demo = this.health?.demo === 'replay'
     const browser = this.host.kind === 'browser'
@@ -73,6 +133,8 @@ export class PhoneUi {
         <form class="cmd" id="cmd"><input id="cmd-text" placeholder="bet ten on the Bucks · what's live · odds on bitcoin" autocomplete="off" /><button class="btn primary">Go</button></form>
         ${demo ? `<div class="note">Voice test (simulator has no mic): tap a phrase, it is spoken into the same voice pipeline.</div><div class="chips" id="vt" style="margin-top:10px">${VOICE_TESTS.map((v) => `<button class="chip" data-vt="${esc(v)}">“${esc(v)}”</button>`).join('')}</div>` : ''}
       </div>
+      <h2>Telegram</h2>
+      <div id="tg" class="card"><div class="empty">Checking Telegram…</div></div>
       <h2>Paper portfolio</h2>
       <div id="pf" class="card"><div class="empty">Loading…</div></div>
       <h2>Paper ledger</h2>

@@ -13,6 +13,29 @@ import { installProxyFromEnv } from './proxy'
 import { Service } from './service'
 import { FixtureStore, PolymarketStore, type MarketStore } from './store'
 import { makeStt, MockStt } from './stt'
+import { Presence } from './presence'
+import { TelegramApi } from './telegram/api'
+import { TelegramBot } from './telegram/bot'
+import type { Clock } from './clock'
+import type { Config } from './config'
+import type { Db } from './db'
+
+/** Start the Telegram bot when a token is configured (polling in dev, webhook in prod). */
+async function startTelegram(cfg: Config, db: Db, service: Service, hub: LiveHub, presence: Presence, clock: Clock): Promise<TelegramBot | null> {
+  if (!cfg.telegramToken || cfg.telegramMode === 'off') return null
+  const bot = new TelegramBot(new TelegramApi(cfg.telegramToken, cfg.telegramApiBase), db, service, hub, presence, clock, {
+    botUsername: cfg.telegramBotUsername,
+    alertCooldownSec: cfg.alertCooldownSec,
+  })
+  try {
+    await bot.init()
+  } catch (err) {
+    console.warn(`telegram init failed: ${(err as Error).message}`)
+  }
+  service.setSharer((userId, betId) => bot.shareBet(userId, betId))
+  if (cfg.telegramMode === 'polling') bot.startPolling()
+  return bot
+}
 
 async function main() {
   try {
@@ -58,12 +81,16 @@ async function main() {
     const driver = store.replay ? new ReplayDriver(store.replay, hub, () => clock.now(), () => rewind()) : null
     rewind()
     driver?.start()
+    const presence = new Presence()
+    const telegram = await startTelegram(cfg, db, service, hub, presence, clock)
     const server = createApp({
       cfg,
       service,
       hub,
       stt,
       mockStt,
+      presence,
+      telegram,
       demo: {
         reset,
         state: () => ({
@@ -77,7 +104,7 @@ async function main() {
       },
     })
     server.listen(cfg.port, cfg.host, () =>
-      console.log(`OddsUp backend (DEMO replay, scenario=${cfg.demoScenario}, speed=${cfg.replaySpeed}x, stt=${stt.name}, brain=${brain.mode}) on :${cfg.port}`),
+      console.log(`OddsUp backend (DEMO replay, scenario=${cfg.demoScenario}, speed=${cfg.replaySpeed}x, stt=${stt.name}, brain=${brain.mode}, telegram=${cfg.telegramMode}) on :${cfg.port}`),
     )
     return
   }
@@ -90,8 +117,10 @@ async function main() {
   setInterval(() => void (store as PolymarketStore).refresh().catch(() => undefined), 15_000)
   const db = openDb(cfg.dbPath)
   const service = new Service(db, store, systemClock, brain, { demo: false })
-  const server = createApp({ cfg, service, hub, stt, mockStt })
-  server.listen(cfg.port, cfg.host, () => console.log(`OddsUp backend (LIVE Polymarket, stt=${stt.name}, brain=${brain.mode}) on :${cfg.port}`))
+  const presence = new Presence()
+  const telegram = await startTelegram(cfg, db, service, hub, presence, systemClock)
+  const server = createApp({ cfg, service, hub, stt, mockStt, presence, telegram })
+  server.listen(cfg.port, cfg.host, () => console.log(`OddsUp backend (LIVE Polymarket, stt=${stt.name}, brain=${brain.mode}, telegram=${cfg.telegramMode}) on :${cfg.port}`))
 }
 
 main().catch((err) => {

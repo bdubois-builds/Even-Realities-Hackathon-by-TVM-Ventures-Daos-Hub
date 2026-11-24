@@ -67,6 +67,22 @@ const DIST = walk(join(ROOT, 'dist'), ['.js', '.html'])
   check('.env files are git-ignored', envFiles.length === 0, envFiles.join(', '))
 }
 
+// 2b. Telegram: the bot token and Bot API host never reach the WebView; no message contents stored.
+{
+  const bad: string[] = []
+  for (const p of CLIENT) {
+    const s = strip(read(p))
+    if (/(api\.telegram\.org|TELEGRAM_BOT_TOKEN|\bbot\d{6,}:)/.test(s)) bad.push(rel(p))
+  }
+  const leak = DIST.filter((p) => /(api\.telegram\.org|\b\d{8,10}:[A-Za-z0-9_-]{35}\b)/.test(read(p)))
+  check('Telegram bot token and Bot API stay server-side (not in client or dist)', bad.length === 0 && leak.length === 0, [...bad, ...leak.map(rel)].join(', '))
+  const db = read(join(ROOT, 'src/server/db.ts'))
+  const tgTables = db.slice(db.indexOf('telegram_links'))
+  check('Telegram stores only ids and preferences (no message contents)', !/\b(text|message|content|caption)\s+TEXT/i.test(tgTables))
+  const api = read(join(ROOT, 'src/server/telegram/api.ts'))
+  check('Telegram errors never include the bot token', !/throw new TelegramError\([^)]*this\.url/.test(api) && /never included in errors/i.test(api))
+}
+
 // 3. No Google sign-in in the WebView.
 {
   const bad = SRC.filter((p) => /(accounts\.google\.com|gsi\/client|google-signin|signInWithPopup|GoogleAuthProvider|oauth2\/v2\/auth)/.test(read(p)))

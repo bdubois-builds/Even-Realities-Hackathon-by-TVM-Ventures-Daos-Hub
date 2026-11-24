@@ -137,6 +137,7 @@ export type Intent =
   | { type: 'portfolio' }
   | { type: 'next' }
   | { type: 'back' }
+  | { type: 'share' }
   | { type: 'unknown' }
 
 export interface PaperQuote {

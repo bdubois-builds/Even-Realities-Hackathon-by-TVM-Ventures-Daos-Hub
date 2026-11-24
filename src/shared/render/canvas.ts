@@ -176,6 +176,28 @@ export class Gray4 {
     }
   }
 
+  /** Max-composite another frame at (x, y). */
+  blit(src: Gray4, x: number, y: number): void {
+    for (let sy = 0; sy < src.h; sy++) {
+      const ty = y + sy
+      if (ty < 0 || ty >= this.h) continue
+      for (let sx = 0; sx < src.w; sx++) {
+        const tx = x + sx
+        if (tx < 0 || tx >= this.w) continue
+        const v = src.px[sy * src.w + sx]!
+        const i = ty * this.w + tx
+        if (v > this.px[i]!) this.px[i] = v
+      }
+    }
+  }
+
+  /** Nearest-neighbour upscale (for sharing crisp cards outside the glasses). */
+  scaled(k: number): Gray4 {
+    const out = new Gray4(this.w * k, this.h * k)
+    for (let y = 0; y < out.h; y++) for (let x = 0; x < out.w; x++) out.px[y * out.w + x] = this.px[Math.floor(y / k) * this.w + Math.floor(x / k)]!
+    return out
+  }
+
   /** Quantize to integer levels 0..15 (what the panel can show). */
   toLevels(): Uint8Array {
     const out = new Uint8Array(this.w * this.h)

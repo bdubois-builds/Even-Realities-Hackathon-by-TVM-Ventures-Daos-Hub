@@ -74,6 +74,11 @@ const G: Record<string, Glyph> = {
   '<': { w: 5.4, strokes: [[[5.4, 1.4], [0, 5.4], [5.4, 9.4]]] },
   '>': { w: 5.4, strokes: [[[0, 1.4], [5.4, 5.4], [0, 9.4]]] },
   '×': { w: 5, strokes: [[[0, 3], [5, 8]], [[5, 3], [0, 8]]] },
+  '·': { w: 0, strokes: [[[0, 5.4], [0, 5.4]]] },
+  '(': { w: 2.4, strokes: [[A(4, 5, 3.6, 6, 125, 235)]] },
+  ')': { w: 2.4, strokes: [[A(-1.6, 5, 3.6, 6, -55, 55)]] },
+  '@': { w: 7.2, strokes: [[A(3.6, 5.4, 1.6, 2, 0, 360)], [[5.2, 3.4], [5.2, 6.4], A(6.2, 6.4, 1, 1.2, 180, 90), A(3.6, 5.4, 3.6, 4.6, 20, -330)]] },
+  '#': { w: 6, strokes: [[[2, 0.5], [1.4, 9.5]], [[4.6, 0.5], [4, 9.5]], [[0.2, 3.4], [6, 3.4]], [[0, 6.6], [5.8, 6.6]]] },
   '▲': { w: 7, strokes: [], fill: [[[3.5, 1.4], [7, 8.6], [0, 8.6]]] },
   '▼': { w: 7, strokes: [], fill: [[[0, 1.4], [7, 1.4], [3.5, 8.6]]] },
   ' ': { w: 2.6, strokes: [] },
@@ -91,8 +96,12 @@ export interface TextStyle {
   slant?: number
 }
 
+const ACCENTS: Record<string, string> = { À: 'A', Â: 'A', Ä: 'A', Ç: 'C', É: 'E', È: 'E', Ê: 'E', Ë: 'E', Î: 'I', Ï: 'I', Ô: 'O', Ö: 'O', Ù: 'U', Û: 'U', Ü: 'U', Ñ: 'N' }
+
 function glyphFor(ch: string): Glyph {
-  return G[ch] ?? G[ch.toUpperCase()] ?? G['?']!
+  const up = ch.toUpperCase()
+  // Unknown characters render as a space rather than a "?" so names never look broken.
+  return G[ch] ?? G[up] ?? G[ACCENTS[up] ?? ''] ?? G[' ']!
 }
 
 function strokePoints(seg: Seg, ox: number, oy: number, u: number, slant: number): Pt[] {

@@ -27,7 +27,10 @@ export type VoiceAction =
   | { action: 'portfolio' }
   | { action: 'next' }
   | { action: 'back' }
+  | { action: 'share'; ok: boolean; target: string | null; message: string }
   | { action: 'none'; message: string }
+
+export type Sharer = (userId: string, betId?: string | null) => Promise<{ ok: boolean; target: string | null; message: string }>
 
 export interface VoiceResult {
   intent: Intent
@@ -39,6 +42,18 @@ export interface VoiceResult {
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 
 export class Service {
+  private sharer: Sharer | null = null
+
+  /** Wired by main.ts when the Telegram bot is configured. */
+  setSharer(fn: Sharer | null): void {
+    this.sharer = fn
+  }
+
+  async share(userId: string, betId?: string | null): Promise<{ ok: boolean; target: string | null; message: string }> {
+    if (!this.sharer) return { ok: false, target: null, message: 'Telegram not set up' }
+    return this.sharer(userId, betId)
+  }
+
   constructor(
     private db: Db,
     readonly store: MarketStore,
@@ -66,6 +81,12 @@ export class Service {
     const token = randomBytes(24).toString('base64url')
     this.db.prepare('INSERT INTO sessions (token_hash, user_id, created_at) VALUES (?, ?, ?)').run(sha(token), userId, now)
     return { token, userId }
+  }
+
+  /** Demo helper: the most recently created session's user (the simulator's glasses). */
+  latestUserId(): string | null {
+    const row = this.db.prepare('SELECT user_id FROM sessions ORDER BY created_at DESC, rowid DESC LIMIT 1').get() as { user_id: string } | undefined
+    return row?.user_id ?? null
   }
 
   userFromToken(token: string | null | undefined): string | null {
@@ -244,6 +265,8 @@ export class Service {
         return { action: 'next' }
       case 'back':
         return { action: 'back' }
+      case 'share':
+        return { action: 'share', ...(await this.share(userId)) }
       default:
         return { action: 'none', message: "Didn't catch that" }
     }

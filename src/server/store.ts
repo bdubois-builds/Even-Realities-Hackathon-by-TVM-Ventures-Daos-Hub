@@ -65,6 +65,12 @@ export abstract class MarketStore {
     return this.byGame.get(gameId) ?? []
   }
 
+  /** Markets of the same real-world game share a key (match 1X2, winner market…). */
+  gameKey(marketId: string): string {
+    for (const [gid, ids] of this.byGame) if (ids.includes(marketId)) return `g${gid}`
+    return marketId
+  }
+
   liveTokens(): string[] {
     return this.liveIds.flatMap((id) => this.markets.get(id)?.outcomes.map((o) => o.tokenId) ?? [])
   }
@@ -182,6 +188,9 @@ export abstract class MarketStore {
       for (const t of terms) if (hay.includes(t)) s += t.length >= 3 ? 2 : 1
       if (s === 0) continue
       if (m.live) s += 1.5
+      // A query naming a team prefers that team's match over other markets about the team.
+      const t = m.eventTitle.toLowerCase()
+      if (m.teams.length === 2 && m.teams.every((x) => t.includes(x.name.toLowerCase()) || t.includes(x.alias.toLowerCase()))) s += 1
       s += Math.min(1, Math.log10(1 + m.volume24h) / 8)
       scored.push({ m, s })
     }

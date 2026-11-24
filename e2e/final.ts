@@ -1,8 +1,9 @@
 // E2E for the UCL final demo (PSG vs Arsenal, 30 May 2026) replayed from real
 // Polymarket 1-minute odds. Captures every key moment into docs/screenshots/final/.
 //   npm run e2e:final
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { startFakeTelegram, type FakeTelegram } from './fake-telegram'
 import { startStack, type Sim } from './sim'
 
 const OUT = join(process.cwd(), 'docs', 'screenshots', 'final')
@@ -12,8 +13,29 @@ let n = 0
 const shot = (sim: Sim, label: string) => sim.screenshot(join(OUT, `${String(++n).padStart(2, '0')}-${label}.png`))
 const results: Array<[string, boolean, string]> = []
 
-async function segment(name: string, startMin: number, speed: number, fn: (sim: Sim, arm: (u: string) => Promise<void>) => Promise<string | void>) {
-  const st = await startStack({ scenario: 'final', replaySpeed: speed, env: { DEMO_START_MIN: String(startMin) }, backendPort: 8811, webPort: 5191, simPort: 9911 })
+const TG_DIR = join(process.cwd(), 'docs', 'screenshots', 'telegram')
+const FAN = 777001 // the glasses wearer's Telegram account
+const FRIEND = 777002 // a friend without glasses
+const GROUP = -100555 // the watch-party group
+let backend = ''
+
+async function api<T>(method: string, path: string, body?: unknown, token?: string): Promise<T> {
+  const r = await fetch(`${backend}${path}`, { method, headers: token ? { authorization: `Bearer ${token}` } : {}, body: body === undefined ? undefined : JSON.stringify(body) })
+  if (!r.ok) throw new Error(`${method} ${path} → ${r.status}`)
+  return (await r.json()) as T
+}
+
+async function segment(
+  name: string,
+  startMin: number,
+  speed: number,
+  fn: (sim: Sim, arm: (u: string) => Promise<void>) => Promise<string | void>,
+  tg?: FakeTelegram,
+) {
+  const env: Record<string, string> = { DEMO_START_MIN: String(startMin) }
+  if (tg) Object.assign(env, { TELEGRAM_BOT_TOKEN: tg.token, TELEGRAM_API_BASE: tg.base, TELEGRAM_MODE: 'polling' })
+  const st = await startStack({ scenario: 'final', replaySpeed: speed, env, backendPort: 8811, webPort: 5191, simPort: 9911 })
+  backend = `http://127.0.0.1:${st.backendPort}`
   const arm = async (utterance: string) => {
     await fetch(`http://127.0.0.1:${st.backendPort}/v1/demo/voice-test`, { method: 'POST', body: JSON.stringify({ utterance }) })
   }
@@ -30,11 +52,29 @@ async function segment(name: string, startMin: number, speed: number, fn: (sim: 
   }
 }
 
-await segment('Kickoff → Arsenal goal → voice bet on PSG', 4, 3, async (sim, arm) => {
+const tg = await startFakeTelegram({ saveDir: TG_DIR })
+
+await segment('Kickoff → Arsenal goal → voice bet on PSG → share to Telegram', 4, 3, async (sim, arm) => {
   await sim.waitFor(/launch mode=live first="PSG vs Arsenal" reason="In your Polymarket wallet"/, 5000).catch(() => undefined)
+  // The wearer links Telegram (stands in for the phone's "Connect Telegram" deep link) and picks a watch party.
+  const pair = await api<{ code: string }>('POST', '/v1/demo/telegram-pair')
+  tg.privateMessage(FAN, `/start ${pair.code}`, 'psgfan')
+  await tg.waitFor((m) => m.chatId === String(FAN) && /Glasses linked/.test(m.text))
+  tg.groupMessage(GROUP, 'PSG watch party', FAN, '/watchparty', 'psgfan')
+  await tg.waitFor((m) => m.chatId === String(GROUP) && /Watch party set/.test(m.text))
+  // A friend without glasses: linked to the bot, holding a paper bet on Arsenal.
+  const friend = await api<{ token: string }>('POST', '/v1/session', {})
+  const fp = await api<{ code: string }>('POST', '/v1/telegram/pair', undefined, friend.token)
+  tg.privateMessage(FRIEND, `/start ${fp.code}`, 'gooner')
+  await tg.waitFor((m) => m.chatId === String(FRIEND) && /Glasses linked/.test(m.text))
+  const q = await api<{ quote: { quoteId: string } }>('POST', '/v1/paper/quote', { marketId: '507693-ml', outcomeIndex: 2, stake: 10 }, friend.token)
+  await api('POST', '/v1/paper/confirm', { quoteId: q.quote.quoteId, confirmation: 'tap' }, friend.token)
   await sleep(2500)
   await shot(sim, 'kickoff-psg-arsenal')
   const hl = await sim.waitFor(/highlight market=507693-ml "Goal Arsenal/, 90000)
+  // Friend (glasses away) is alerted on Telegram; the wearer is watching on the glasses, so no Telegram alert.
+  await tg.waitFor((m) => m.method === 'sendPhoto' && m.chatId === String(FRIEND) && /Goal Arsenal 0–1/.test(m.text), 15000)
+  if (tg.sent.some((m) => m.chatId === String(FAN) && /Goal Arsenal/.test(m.text))) throw new Error('wearer was alerted while watching')
   await sleep(700)
   await shot(sim, 'goal-arsenal')
   await sleep(22000) // the market reprices at the next minute mark
@@ -51,15 +91,31 @@ await segment('Kickoff → Arsenal goal → voice bet on PSG', 4, 3, async (sim,
     const l = await sim.waitFor(/paper bet placed|confirm blocked code=(PRICE_MOVED|QUOTE_EXPIRED)/, 8000)
     if (/paper bet placed/.test(l)) break
   }
+  await sim.waitFor(/screen=receipt/)
   await sleep(1400)
-  await shot(sim, 'receipt-psg')
+  await shot(sim, 'receipt-share-to-telegram')
+  await sim.input('down', 400)
+  await sim.waitFor(/telegram share ok target="PSG watch party"/, 10000)
+  await sleep(1200)
+  await shot(sim, 'receipt-shared')
+  await tg.waitFor((m) => m.method === 'sendPhoto' && m.chatId === String(GROUP) && /PAPER bet/.test(m.text))
+  tg.groupMessage(GROUP, 'PSG watch party', FRIEND, '/odds psg', 'gooner')
+  await tg.waitFor((m) => m.method === 'sendPhoto' && m.chatId === String(GROUP) && /PSG vs Arsenal — PSG/.test(m.text))
   await sim.input('click', 400)
   await sim.input('down', 400)
   await sim.waitFor(/screen=cards title="UEFA Champions League Winner"/)
   await sleep(2500)
   await shot(sim, 'trophy-card')
-  return hl.replace(/^.*"(.*)"$/, '$1')
-})
+  const chats: Record<string, string> = { [String(FAN)]: '@psgfan (private)', [String(FRIEND)]: '@gooner (private, no glasses)', [String(GROUP)]: 'PSG watch party (group)' }
+  let photo = 0
+  const md = tg.sent
+    .filter((m) => m.method !== 'answerCallbackQuery')
+    .map((m) => `### → ${chats[m.chatId] ?? m.chatId}${m.photoBytes ? ` · photo ${String(++photo).padStart(2, '0')}-photo.png` : ''}\n\n${m.text.split('\n').map((l) => `> ${l}`).join('\n')}\n`)
+    .join('\n')
+  writeFileSync(join(TG_DIR, 'messages.md'), `# Telegram messages sent during the E2E run\n\nBot API calls captured by the fake Telegram server (\`e2e/fake-telegram.ts\`).\n\n${md}`)
+  return `${hl.replace(/^.*"(.*)"$/, '$1')} · friend alerted · bet shared to group`
+}, tg)
+await tg.stop()
 
 await segment('PSG equalizer', 84, 3, async (sim) => {
   await sleep(2500)

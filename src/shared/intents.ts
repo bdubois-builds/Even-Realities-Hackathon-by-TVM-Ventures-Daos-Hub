@@ -184,6 +184,9 @@ export function parseIntent(raw: string): Intent {
   if (/\b(portfolio|my bets|my positions|positions|my paper|balance|p ?n ?l|profit|how am i doing|how'?s my|ledger)\b/.test(t))
     return { type: 'portfolio' }
 
+  // "share it", "post it to the group", "send my bet to telegram" → share the last paper bet.
+  if (/\b(share|post)\b/.test(t) || /^send (?:it|this|that|my bet)\b/.test(t)) return { type: 'share' }
+
   const bet = parseBet(t)
   if (bet) return bet
 
@@ -223,6 +226,8 @@ export function describeIntent(i: Intent): string {
       return 'Next'
     case 'back':
       return 'Back'
+    case 'share':
+      return 'Share to Telegram'
     default:
       return 'Not sure'
   }
