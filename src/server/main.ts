@@ -76,9 +76,20 @@ async function main() {
     }
     const reset = () => {
       resetDb(db)
+      telegram?.resetAlerts()
       rewind()
     }
-    const driver = store.replay ? new ReplayDriver(store.replay, hub, () => clock.now(), () => rewind()) : null
+    /** Retake for filming: back to the start minute with a clean paper ledger, but keep the
+     *  device session and the Telegram pairing so nothing has to be re-linked. */
+    const retake = () => {
+      db.exec('DELETE FROM paper_bets; DELETE FROM quotes; DELETE FROM history; DELETE FROM telegram_mutes;')
+      telegram?.resetAlerts()
+      rewind()
+    }
+    const driver = store.replay ? new ReplayDriver(store.replay, hub, () => clock.now(), () => {
+      telegram?.resetAlerts() // the replay loops: the same goals are news again
+      rewind()
+    }) : null
     rewind()
     driver?.start()
     const presence = new Presence()
@@ -93,6 +104,7 @@ async function main() {
       telegram,
       demo: {
         reset,
+        retake,
         state: () => ({
           virtualNow: clock.now(),
           t0: meta.t0,

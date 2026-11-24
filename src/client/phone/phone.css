@@ -88,6 +88,15 @@ body {
   color: var(--text-dim);
   white-space: nowrap;
 }
+.pill.retake {
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+  color: var(--text);
+}
+.pill.retake:hover {
+  filter: brightness(1.1);
+}
 .pill.paper {
   background: var(--accent);
   color: var(--on-accent);

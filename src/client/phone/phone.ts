@@ -14,6 +14,7 @@ import { drawMirror } from './mirror'
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!)
 
 const VOICE_TESTS = ['bet ten on the Bucks', 'put 25 on the Raptors', "what's live", 'odds on bitcoin', 'show my portfolio']
+const VOICE_TESTS_FINAL = ['bet ten on PSG', 'share it', "what's live", 'show my portfolio']
 
 export class PhoneUi {
   private root: HTMLElement
@@ -109,6 +110,7 @@ export class PhoneUi {
         <div class="pills">
           <span class="pill paper">Paper only</span>
           <span class="pill live">${demo ? `Demo replay${this.health?.scenario === 'nolive' ? ' · no live' : ''}` : 'Live Polymarket'}</span>
+          ${demo ? '<button class="pill retake" id="retake" title="Back to the start minute with an empty paper ledger. Your Telegram link stays.">⟲ Restart replay</button>' : ''}
         </div>
       </header>
       <section class="glasses" aria-label="What your glasses show">
@@ -130,8 +132,8 @@ export class PhoneUi {
       <div id="now" class="card"><div class="empty">Finding the market that matters to you…</div></div>
       <h2>Say or type a command</h2>
       <div class="card">
-        <form class="cmd" id="cmd"><input id="cmd-text" placeholder="bet ten on the Bucks · what's live · odds on bitcoin" autocomplete="off" /><button class="btn primary">Go</button></form>
-        ${demo ? `<div class="note">Voice test (simulator has no mic): tap a phrase, it is spoken into the same voice pipeline.</div><div class="chips" id="vt" style="margin-top:10px">${VOICE_TESTS.map((v) => `<button class="chip" data-vt="${esc(v)}">“${esc(v)}”</button>`).join('')}</div>` : ''}
+        <form class="cmd" id="cmd"><input id="cmd-text" placeholder="${this.health?.scenario === 'final' ? "bet ten on PSG · share it · what's live" : "bet ten on the Bucks · what's live · odds on bitcoin"}" autocomplete="off" /><button class="btn primary">Go</button></form>
+        ${demo ? `<div class="note">Voice test (simulator has no mic): tap a phrase, it is spoken into the same voice pipeline.</div><div class="chips" id="vt" style="margin-top:10px">${(this.health?.scenario === 'final' ? VOICE_TESTS_FINAL : VOICE_TESTS).map((v) => `<button class="chip" data-vt="${esc(v)}">“${esc(v)}”</button>`).join('')}</div>` : ''}
       </div>
       <h2>Telegram</h2>
       <div id="tg" class="card"><div class="empty">Checking Telegram…</div></div>
@@ -179,6 +181,14 @@ export class PhoneUi {
         const r = await this.api.intent(text, this.card?.market.id ?? null, this.card?.focus ?? null)
         this.toast(r.echo)
         await this.ctl.applyVoice(r.result)
+      } catch {
+        this.toast('Backend unreachable')
+      }
+    })
+    this.root.querySelector<HTMLButtonElement>('#retake')?.addEventListener('click', async () => {
+      try {
+        await this.api.demoRetake()
+        location.reload() // the glasses start over on the launch card; the Telegram link is kept
       } catch {
         this.toast('Backend unreachable')
       }

@@ -96,6 +96,7 @@ export class Api {
   saveSettings = (patch: Partial<UserSettings>) => this.req<{ settings: UserSettings; handleResolved: boolean | null }>('PUT', '/v1/settings', patch)
   intent = (text: string, marketId: string | null, focus: number | null) => this.req<VoiceResult>('POST', '/v1/intent', { text, marketId, focus })
   armDemoUtterance = (utterance: string) => this.req<{ ok: true }>('POST', '/v1/demo/voice-test', { utterance })
+  demoRetake = () => this.req<{ ok: true }>('POST', '/v1/demo/retake')
   /** Glasses app on screen or not: while away, alerts go to Telegram instead. */
   presence = (foreground: boolean) => this.req<{ ok: true }>('POST', '/v1/presence', { foreground })
   telegramStatus = () => this.req<TelegramStatus>('GET', '/v1/telegram/status')

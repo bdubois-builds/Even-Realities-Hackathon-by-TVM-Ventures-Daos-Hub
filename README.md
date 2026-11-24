@@ -44,7 +44,7 @@ This replays **Paris Saint-Germain vs Arsenal (30 May 2026)** from Polymarket's 
 | Extra time + penalties | Swipe ▼ to *UEFA Champions League Winner*: the shootout swings it 57 → 51 → 74 → 49 → … |
 | ~19:01 UTC | **PSG >99% · Final 1–1 (4–3 pens)** |
 
-To start at a specific moment, set `DEMO_START_MIN` (minutes after kickoff): 84 is just before the equalizer, and 170 is the penalty shootout. `REPLAY_SPEED` accelerates the replay.
+To start at a specific moment, set `DEMO_START_MIN` (minutes after kickoff): 84 is just before the equalizer, and 170 is the penalty shootout. `REPLAY_SPEED` accelerates the replay. **⟲ Restart replay** on the phone companion jumps back to that minute with an empty paper ledger and keeps the device session and Telegram link, for retakes when filming. With `DEMO_START_MIN=84`, a linked user who closes the app gets the *Goal PSG 1–1* alert on Telegram about 3 minutes later.
 
 The odds are real minute-by-minute data. Polymarket keeps no live-score history, so the match clock comes from [`fixtures/final/timeline.json`](fixtures/final/timeline.json). The goal minutes and shootout result come from match reports (Havertz 6', Dembélé pen 65', PSG win 4–3 on penalties). The half-time, full-time and extra-time boundaries are estimated from the odds. Edit the file and run `npm run fixtures:final` to adjust. Soccer support also works in live mode, because Polymarket's per-result Yes/No legs are combined into one **PSG · Draw · Arsenal** card (`combinedMoneyline`). `npm run e2e:final` checks the three segments in the simulator.
 

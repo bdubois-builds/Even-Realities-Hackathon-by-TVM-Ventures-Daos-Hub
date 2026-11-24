@@ -17,7 +17,7 @@ export interface AppDeps {
   hub: LiveHub
   stt: SttProviderImpl
   mockStt: MockStt
-  demo?: { reset: () => void; state: () => Record<string, unknown> }
+  demo?: { reset: () => void; retake?: () => void; state: () => Record<string, unknown> }
   presence?: Presence
   telegram?: TelegramBot | null
   log?: (line: string) => void
@@ -194,6 +194,10 @@ export function createApp(deps: AppDeps): Server {
     }, false)
     route('POST', '/v1/demo/reset', () => {
       deps.demo?.reset()
+      return { ok: true }
+    }, false)
+    route('POST', '/v1/demo/retake', () => {
+      deps.demo?.retake?.()
       return { ok: true }
     }, false)
     route('GET', '/v1/demo/state', () => deps.demo?.state() ?? {}, false)

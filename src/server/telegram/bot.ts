@@ -25,6 +25,7 @@ import type { InlineButton, ReplyMarkup, TelegramApi, TgCallbackQuery, TgMessage
 
 const PAIR_TTL_MS = 10 * 60_000
 const MUTE_MS = 2 * 3600_000
+const STALE_MS = 2 * 60_000
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 
 const TOPIC_EMOJI: Partial<Record<Topic, string>> = {
@@ -333,26 +334,35 @@ export class TelegramBot {
     const market = this.service.store.get(u.marketId)
     if (!market) return 0
     const now = this.clock.now()
+    // Old news: a demo rewind fast-forwards the match from kickoff, which re-emits earlier goals.
+    if (u.ts < now - STALE_MS) return 0
     // One alert per real-world game: a goal moves the match odds AND the winner
     // market, but the fan should get a single message.
     const game = this.service.store.gameKey(market.id)
-    const final = /^Final/.test(u.highlight ?? '')
+    const moment = momentKey(u.highlight ?? '')
     const links = this.db.prepare('SELECT * FROM telegram_links WHERE alerts = 1').all() as unknown as LinkRow[]
     let sent = 0
     for (const l of links) {
       if (this.presence.isWatching(l.user_id)) continue // the glasses already show it
       const muted = this.db.prepare('SELECT MAX(until) AS until FROM telegram_mutes WHERE user_id = ? AND market_id IN (?, ?)').get(l.user_id, game, market.id) as { until: number | null }
       if (muted.until != null && muted.until > now) continue
-      const key = `${l.user_id}|${game}${final ? '|final' : ''}`
+      // Big moments (goal, final, penalties…) always go out, once each — a swing alert a minute
+      // earlier must not swallow the goal. Swings and lead changes share a per-game cooldown.
+      const coolKey = `${l.user_id}|${game}`
+      const key = moment ? `${coolKey}|${moment}` : coolKey
       const prev = this.lastAlert.get(key)
-      if (prev != null && (final || now - prev < this.opts.alertCooldownSec * 1000)) continue
-      this.lastAlert.set(key, now) // reserve before any await, so concurrent updates can't double-send
+      const prevCool = this.lastAlert.get(coolKey)
+      if (prev != null && (moment || now - prev < this.opts.alertCooldownSec * 1000)) continue
+      // Reserve before any await, so concurrent updates (match + winner market) can't double-send;
+      // a goal also starts the cooldown so its follow-up odds swing doesn't send a second message.
+      this.lastAlert.set(key, now)
+      this.lastAlert.set(coolKey, now)
       const signals = await this.service.userSignals(l.user_id)
       const holdsWallet = signals.walletPositions.some((p) => p.conditionId === market.conditionId || market.legs?.some((x) => x.conditionId === p.conditionId))
       const paper = signals.openPaper.filter((p) => p.marketId === market.id)
       if (!holdsWallet && !paper.length) {
-        if (prev == null) this.lastAlert.delete(key)
-        else this.lastAlert.set(key, prev)
+        restore(this.lastAlert, key, prev)
+        restore(this.lastAlert, coolKey, prevCool)
         continue
       }
       const bets = (await this.service.portfolio(l.user_id)).bets.filter((b) => b.marketId === market.id && b.status === 'open')
@@ -369,4 +379,23 @@ export class TelegramBot {
     if (sent) this.log(`alerts sent=${sent}`)
     return sent
   }
+
+  /** Demo retake: the replay clock jumps back, so forget which moments were already sent. */
+  resetAlerts(): void {
+    this.lastAlert.clear()
+  }
+}
+
+/** Key for a once-per-event alert ("Goal PSG 1–1" → goal:1–1), or null for swings and lead changes. */
+export function momentKey(highlight: string): string | null {
+  const m = highlight.match(/^(Goal|Touchdown|Final|Penalties|Extra time|Overtime)\b/)
+  if (!m) return null
+  if (m[1] === 'Final') return 'final'
+  const score = highlight.match(/\d+\s*[–-]\s*\d+/)?.[0]?.replace(/\s/g, '').replace('-', '–')
+  return `${m[1]!.toLowerCase()}:${score ?? highlight}`
+}
+
+function restore(map: Map<string, number>, key: string, prev: number | undefined): void {
+  if (prev == null) map.delete(key)
+  else map.set(key, prev)
 }

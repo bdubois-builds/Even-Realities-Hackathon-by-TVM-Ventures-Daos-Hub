@@ -137,12 +137,24 @@ describe('Telegram bot (against a fake Bot API server)', () => {
     expect(await bot.alert({ marketId: '507693-ml', ts: goal, highlight: 'Odds swing ▲9 Arsenal' })).toBe(0)
     presence.streamClosed(userId)
 
-    // Away again, but within the 5-minute cooldown → still silent.
+    // Away again, but within the 5-minute cooldown → a swing stays silent.
     expect(await bot.alert({ marketId: '507693-ml', ts: goal, highlight: 'Odds swing ▲9 Arsenal' })).toBe(0)
 
-    // After the cooldown → alerted; then mute from the inline button silences the game.
-    clock.t = goal + 6 * 60_000
+    // A goal is a big moment: it goes out even inside the cooldown, once (the same goal on the
+    // winner market is not sent again), and its follow-up odds swing stays silent.
+    clock.t = goal + 2 * 60_000
     expect(await bot.alert({ marketId: '507693-ml', ts: clock.t, highlight: 'Goal PSG 1–1' })).toBe(1)
+    expect(await bot.alert({ marketId: '507693-ml', ts: clock.t, highlight: 'Goal PSG 1-1' })).toBe(0)
+    expect(await bot.alert({ marketId: '507693-ml', ts: clock.t + 60_000, highlight: 'Odds swing ▲14 PSG' })).toBe(0)
+
+    // A demo retake rewinds the clock: the same goal is news again…
+    bot.resetAlerts()
+    expect(await bot.alert({ marketId: '507693-ml', ts: clock.t, highlight: 'Goal PSG 1–1' })).toBe(1)
+    // …but the earlier goals re-emitted while the replay fast-forwards are old news.
+    expect(await bot.alert({ marketId: '507693-ml', ts: clock.t - 10 * 60_000, highlight: 'Goal Arsenal 0–1' })).toBe(0)
+
+    // Mute from the inline button silences the game.
+    clock.t = goal + 6 * 60_000
     fake.callback(FAN, mute)
     await fake.waitFor((x) => x.method === 'answerCallbackQuery' && /Muted/.test(x.text))
     clock.t += 10 * 60_000
