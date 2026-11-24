@@ -2,7 +2,7 @@
   "name": "oddsup",
   "version": "1.0.0",
   "private": true,
-  "description": "OddsUp — glance-first Polymarket odds and paper betting for Even Realities G2 smart glasses",
+  "description": "OddsUp \u2014 glance-first Polymarket odds and paper betting for Even Realities G2 smart glasses",
   "type": "module",
   "license": "MIT",
   "engines": {
@@ -11,8 +11,8 @@
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "dev:client": "vite",
-    "dev:server": "tsx watch src/server/main.ts",
-    "server": "tsx src/server/main.ts",
+    "dev:server": "tsx watch --disable-warning=ExperimentalWarning src/server/main.ts",
+    "server": "tsx --disable-warning=ExperimentalWarning src/server/main.ts",
     "demo": "node scripts/dev.mjs --demo",
     "build": "npm run typecheck && vite build",
     "typecheck": "tsc -p tsconfig.json --noEmit",

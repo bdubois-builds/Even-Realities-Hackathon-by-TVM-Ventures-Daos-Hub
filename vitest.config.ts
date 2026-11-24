@@ -6,5 +6,6 @@ export default defineConfig({
     environment: 'node',
     testTimeout: 20000,
     pool: 'forks',
+    poolOptions: { forks: { execArgv: ['--disable-warning=ExperimentalWarning'] } },
   },
 })

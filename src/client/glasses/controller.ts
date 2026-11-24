@@ -1,4 +1,4 @@
-import { factFor } from '../../shared/cards'
+import { changeFor, factFor } from '../../shared/cards'
 import { STAKE_STEPS, nearestStakeIndex } from '../../shared/guardrails'
 import type { Card, GuardrailBlock, LiveUpdate, Market, PaperBet, PaperQuote, PortfolioSummary, Topic } from '../../shared/types'
 import type { Api, VoiceAction, VoiceResult } from '../api'
@@ -119,7 +119,10 @@ export class Controller {
   async onGesture(g: Gesture): Promise<void> {
     if (g.kind === 'foreground') return g.on ? this.enterForeground() : this.exitForeground()
     if (g.kind === 'exit') return this.cleanup()
-    if (!this.foreground) return
+    // Input can only reach an app that is on screen. The simulator sends
+    // FOREGROUND_EXIT after a firmware-menu pick while the app stays visible, so
+    // an input while paused counts as FOREGROUND_ENTER: refresh once, then act.
+    if (!this.foreground) await this.enterForeground()
     if (g.kind === 'menu') return this.openMenuItem(g.id)
     const s = this.top
     console.log(`[oddsup] gesture=${g.kind} screen=${s.name}`)
@@ -195,6 +198,7 @@ export class Controller {
   }
 
   private async openMenuItem(id: number, fromList = false): Promise<void> {
+    console.log(`[oddsup] menu item=${MENU_ITEMS.find((m) => m.id === id)?.name ?? id} via=${fromList ? 'list' : 'firmware'}`)
     if (fromList && this.top.name === 'menu') this.stack.pop()
     else if (this.top.name === 'menu') this.stack.pop()
     switch (id) {
@@ -303,6 +307,7 @@ export class Controller {
     s.busy = false
     if (!r) return this.replaceTop({ name: 'message', head: 'Offline', detail: 'Bet not placed' })
     if ('block' in r) {
+      console.log(`[oddsup] confirm blocked code=${r.block.code}`)
       if (r.block.code === 'PRICE_MOVED' || r.block.code === 'QUOTE_EXPIRED') {
         const q = await this.api.quote(s.quote.marketId, s.quote.outcomeIndex, s.quote.stake, s.source).catch(() => null)
         if (q && 'quote' in q) {
@@ -439,7 +444,7 @@ export class Controller {
       for (const c of cards) {
         if (c.market.id !== u.marketId) continue
         applyUpdate(c.market, u)
-        c.fact = factFor(c.market)
+        c.fact = factFor(c.market, c.market.game, c.market.change1h, c.focus)
         touched = true
       }
     }
@@ -564,7 +569,8 @@ export class Controller {
         const hl = this.highlight.get(id)
         const price = c.market.outcomes[c.focus]!.price
         const base = this.baseline.get(id)
-        const delta = this.moved.has(id) && base != null ? price - base : c.market.change1h != null && c.focus === 0 ? c.market.change1h : c.market.change1h != null ? -c.market.change1h : null
+        // Live cards show the move since you started watching; signal/answer cards already state the 1h move in their fact.
+        const delta = c.market.game ? (this.moved.has(id) && base != null ? price - base : changeFor(c.market, c.focus)) : null
         return cardPage({
           card: c,
           index: s.index,

@@ -15,6 +15,11 @@ import { FixtureStore, PolymarketStore, type MarketStore } from './store'
 import { makeStt, MockStt } from './stt'
 
 async function main() {
+  try {
+    process.loadEnvFile()
+  } catch {
+    /* no .env file: use the process environment */
+  }
   installProxyFromEnv()
   const cfg = loadConfig()
   const mockStt = new MockStt()

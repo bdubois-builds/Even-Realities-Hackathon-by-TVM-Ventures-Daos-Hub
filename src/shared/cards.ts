@@ -13,14 +13,26 @@ export function favoriteIndex(m: Market): number {
   return best
 }
 
+/** Short outcome label under the big number. Whole words only — never cut mid-word. */
 export function heroLabelFor(m: Market, focus: number): string {
   const o = m.outcomes[focus]
   if (!o) return ''
-  return o.label.toUpperCase().slice(0, 12)
+  const team = m.kind === 'moneyline' ? m.teams[focus] : undefined
+  const candidates = [team?.alias, o.label, team?.abbr?.toUpperCase(), o.label.split(/\s+/)[0]].filter((x): x is string => Boolean(x))
+  const pick = candidates.find((c) => c.length <= 14) ?? candidates[candidates.length - 1]!
+  return pick.toUpperCase()
 }
 
-/** One single fact: live clock + score for games, otherwise the 1h move. */
-export function factFor(m: Market, game: GameState | null = m.game, change1h: number | null = m.change1h): string {
+/** 1h move of a specific outcome (Gamma reports it for outcome 0; 2-way markets mirror it). */
+export function changeFor(m: Market, focus: number): number | null {
+  if (m.change1h == null) return null
+  if (focus === 0) return m.change1h
+  return m.outcomes.length === 2 ? -m.change1h : null
+}
+
+/** One single fact: live clock + score for games, otherwise the focused outcome's 1h move. */
+export function factFor(m: Market, game: GameState | null = m.game, change1h: number | null = m.change1h, focus = 0): string {
+  if (focus !== 0 && change1h === m.change1h) change1h = changeFor(m, focus)
   if (game && (game.live || game.ended)) {
     const score = prettyScore(game.score)
     if (game.ended) return [`Final`, score].filter(Boolean).join(` ${DOT} `)
@@ -44,7 +56,7 @@ export function buildCard(r: RankedMarket, kind: CardKind): Card {
     focus,
     title: fitMarketTitle(m, TITLE_MAX_PX),
     heroLabel: heroLabelFor(m, focus),
-    fact: factFor(m),
+    fact: factFor(m, m.game, m.change1h, focus),
     reason: r.reason,
   }
 }

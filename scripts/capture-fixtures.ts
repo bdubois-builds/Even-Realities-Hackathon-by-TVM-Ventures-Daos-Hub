@@ -84,13 +84,15 @@ async function main() {
       console.warn(`history failed for ${e.slug}: ${(err as Error).message}`)
     }
   }
-  const signalMarkets = signals.flatMap((e) => (e.markets ?? []).map((gm) => ({ e, gm })))
+  // Signal markets first (they can become the launch card), then the most traded ones.
+  const signalMarkets = signals
+    .flatMap((e) => (e.markets ?? []).map((gm) => ({ e, gm })))
+    .map((x) => ({ ...x, sig: isSignal({ live: false, closed: false, ended: false, change1h: x.gm.oneHourPriceChange ?? null, volume24h: x.gm.volume24hr ?? 0 } as never) }))
+    .sort((a, b) => Number(b.sig) - Number(a.sig) || Number(b.gm.volume24hr ?? 0) - Number(a.gm.volume24hr ?? 0))
   let n = 0
   for (const { e, gm } of signalMarkets) {
     const tokens = JSON.parse(gm.clobTokenIds) as string[]
-    const mk = { live: false, closed: false, ended: false, change1h: gm.oneHourPriceChange ?? null, volume24h: gm.volume24hr ?? 0 }
-    if (!isSignal(mk as never) && n >= 6) continue
-    if (n >= 24) break
+    if (n >= 110) break
     try {
       const pts = await fetchPriceHistory(tokens[0]!, { startTs: t0 / 1000 - 24 * 3600, endTs: t0 / 1000, fidelity: 15 })
       if (pts.length) {

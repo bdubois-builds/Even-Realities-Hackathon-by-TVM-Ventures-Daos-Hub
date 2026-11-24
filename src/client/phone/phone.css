@@ -59,14 +59,17 @@ body {
 .brand {
   display: flex;
   align-items: baseline;
-  gap: 8px;
   font-size: 28px;
   font-weight: 700;
   letter-spacing: -0.03em;
 }
 .brand i {
   font-style: normal;
-  color: var(--accent);
+  margin-left: 2px;
+  padding: 0 6px 1px;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--on-accent);
 }
 .pills {
   display: flex;
