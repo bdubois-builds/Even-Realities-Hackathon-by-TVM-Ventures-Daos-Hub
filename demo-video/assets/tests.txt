@@ -1,0 +1,8 @@
+   ✓ Controller: one app on screen at a time > shows a bet that settled while the app was away as the one redraw on return  827ms
+   ✓ Controller: live > redraws a moving price at most once per second, a goal at once  579ms
+
+ Test Files  14 passed (14)
+      Tests  151 passed (151)
+   Start at  05:59:54
+   Duration  8.46s (transform 1.04s, setup 0ms, collect 2.15s, tests 13.94s, environment 3ms, prepare 1.03s)
+

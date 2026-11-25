@@ -1,0 +1,17 @@
+[
+ {
+  "method": "sendMessage",
+  "chatId": "555001",
+  "text": "✅ Glasses linked to OddsUp.\n\n• When your glasses app is off, goals, big swings and results on your markets land here.\n• Swipe ▼ on a paper bet receipt (or say \"share it\") to post it to your watch party. Set one with /watchparty in a group.\n\nPaper trading only."
+ },
+ {
+  "method": "sendPhoto",
+  "chatId": "555001",
+  "text": "⚽ Goal Arsenal 0–1\n⚽ PSG vs Arsenal — PSG 40% · 6' · 0–1\nYour paper: $10 on PSG at 39.5¢\n(Your glasses app is off — open OddsUp to follow live.)"
+ },
+ {
+  "method": "sendPhoto",
+  "chatId": "555001",
+  "text": "⚽ Goal PSG 1–1\n⚽ PSG vs Arsenal — PSG 12% · 65' · 1–1\nYour paper: $10 on PSG at 12.5¢, $10 on PSG at 39.5¢\n(Your glasses app is off — open OddsUp to follow live.)"
+ }
+]
