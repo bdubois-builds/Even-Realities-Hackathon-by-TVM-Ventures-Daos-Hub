@@ -12,3 +12,4 @@ demo-video/out/
 demo-video/.cache/
 demo-video/footage/
 demo-video/footage.json
+__pycache__/

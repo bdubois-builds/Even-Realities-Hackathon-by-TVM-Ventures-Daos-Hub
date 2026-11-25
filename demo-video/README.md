@@ -32,7 +32,7 @@ python3 demo-video/build.py render demo-video/out/oddsup.mp4
 
 `voice` writes a provisional narration with `pico2wave`, one WAV per sentence in `demo-video/vo/`. To use a recorded voice, replace those files (same names, any sample rate); the timeline follows their lengths. The sentences are in `cues.py`.
 
-`build.py plan` prints the timeline, `build.py stills <dir> <seconds...>` renders single frames for review.
+`build.py plan` prints the timeline, `build.py stills <dir> <seconds...>` renders single frames for review. `ODDSUP_CRF` sets the x264 quality (19 by default; a higher number gives a smaller file, useful with footage).
 
 Needs: Python 3 with Pillow and numpy, ffmpeg, the Inter and Noto Color Emoji fonts, `libttspico-utils` for the provisional voice. The recordings need Xvfb (`Xvfb :99 -screen 0 1600x1000x24`).
 
@@ -53,4 +53,4 @@ The clips play behind the glasses display, which is then added on top as light, 
 ] }
 ```
 
-`at` is one of `title`, `kickoff`, `arsenal`, `later`, `door`, `goal`, `back`. A clip runs until the next one starts and holds its last frame if it is too short. `demo-video/footage/` and `footage.json` are git-ignored: personal footage does not belong in this repository.
+`at` is one of `title`, `kickoff`, `arsenal`, `later`, `door`, `goal`, `back`. A clip runs until the next one starts and holds its last frame if it is too short. Optional keys per clip: `offset` (seconds after the anchor), `speed`, `dim` (brightness, 0.8 by default) and `loop`. `demo-video/footage/` and `footage.json` are git-ignored: personal footage does not belong in this repository.

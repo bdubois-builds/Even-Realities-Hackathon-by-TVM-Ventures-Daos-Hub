@@ -246,7 +246,7 @@ def build_timeline():
     scene_ev.append((t, 'hud'))
     anchor['kickoff'] = t
     layout_ev.append((t, 'center'))
-    chapter_ev.append((t, "5′", 'Kick-off'))
+    chapter_ev.append((t, "5′", 'First bet'))
     show(t, 0)
     t = say('02a')
     play(t + 2.05, 1, 5)
@@ -453,14 +453,17 @@ class Footage:
         if clip is None:
             return None
         src = clip['start'] + (t - clip['t']) * clip['speed']
+        key = id(clip)
         if clip['loop']:
-            src = clip['start'] + (src - clip['start']) % max(0.1, clip['dur'] - clip['start'] - 0.1)
+            span = max(0.1, clip['dur'] - clip['start'] - 0.1)
+            key = (id(clip), int((src - clip['start']) // span))  # a new decode only when the loop wraps
+            src = clip['start'] + (src - clip['start']) % span
         n = int(round((t - clip['t']) * FPS))
-        if self.key != id(clip) or n != self.next or clip['loop']:
-            if src >= clip['dur'] - 0.05 and self.key == id(clip) and self.last is not None:
+        if self.key != key or n != self.next:
+            if src >= clip['dur'] - 0.05 and self.key == key and self.last is not None:
                 return self._dim(self.last, clip)
             self._open(clip, min(src, max(0.0, clip['dur'] - 0.1)))
-            self.key = id(clip)
+            self.key = key
         raw = self.proc.stdout.read(W * H * 3)
         self.next = n + 1
         if len(raw) == W * H * 3:
@@ -1132,7 +1135,7 @@ def main():
         build_audio(wav)
         n = int(TOTAL * FPS)
         ff = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-', '-i', wav,
-                               '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11', '-c:v', 'libx264', '-preset', 'medium', '-crf', '19', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k',
+                               '-af', 'loudnorm=I=-16:TP=-1.5:LRA=11', '-c:v', 'libx264', '-preset', 'medium', '-crf', os.environ.get('ODDSUP_CRF', '19'), '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '160k',
                                '-movflags', '+faststart', '-shortest', out], stdin=subprocess.PIPE)
         for i in range(n):
             ff.stdin.write(render(i / FPS).tobytes())
