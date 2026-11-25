@@ -10,6 +10,7 @@ import { LiveHub } from '../src/server/live/hub'
 import { Service } from '../src/server/service'
 import { FixtureStore } from '../src/server/store'
 import { MockStt } from '../src/server/stt'
+import { saleValue } from '../src/shared/guardrails'
 import { parseIntent } from '../src/shared/intents'
 import type { Card, CashoutQuote, CashoutResult, LaunchPayload, PaperBet, PortfolioSummary, UserEvent } from '../src/shared/types'
 import { FIX, meta, readFix } from './helpers'
@@ -72,9 +73,12 @@ describe('cash out', () => {
     const q = (await call<{ quote: CashoutQuote }>('POST', '/v1/paper/cashout/quote', { marketId: id })).quote
     expect(q).toMatchObject({ outcomeIndex: 0, stake: 10, shares: placed.shares })
     expect(q.price).toBeCloseTo(entry + 0.12, 5)
-    expect(q.value).toBe(Math.floor(placed.shares * (entry + 0.12) * 100 + 1e-6) / 100)
+    expect(q.value).toBe(saleValue([placed.shares], entry + 0.12))
     expect(q.pnl).toBeCloseTo(q.value - 10, 2)
     expect(q.pnl).toBeGreaterThan(0)
+    // The card the wearer was looking at shows exactly the amount the cash-out screen offers.
+    const moved = (await call<{ card: Card }>('GET', `/v1/markets/${id}/card`)).card
+    expect(positionPnl(moved)).toBe(q.pnl)
 
     // No tap, no cash-out.
     expect((await call<{ block: { code: string } }>('POST', '/v1/paper/cashout/confirm', { quoteId: q.quoteId })).block.code).toBe('NO_CONFIRM')
@@ -107,9 +111,14 @@ describe('cash out', () => {
     store.applyPrice(id, 0, 0.6, clock.now()) // 10 points away from the quote
     expect((await call<{ block: { code: string } }>('POST', '/v1/paper/cashout/confirm', { quoteId: q.quoteId, confirmation: 'tap' })).block.code).toBe('PRICE_MOVED')
     const q2 = (await call<{ quote: CashoutQuote }>('POST', '/v1/paper/cashout/quote', { marketId: id })).quote
+    // Two bets, one position: the card, the quote and the sale all show the same cent.
+    const held = (await call<{ card: Card }>('GET', `/v1/markets/${id}/card`)).card
+    expect(held.position?.lots).toEqual([a.shares, b.shares])
+    expect(positionPnl(held)).toBe(q2.pnl)
     const sale = (await call<{ sale: CashoutResult }>('POST', '/v1/paper/cashout/confirm', { quoteId: q2.quoteId, confirmation: 'tap' })).sale
     expect(sale.betIds.sort()).toEqual([a.id, b.id].sort())
     expect(sale.value).toBeCloseTo(a.shares * 0.6 + b.shares * 0.6, 1)
+    expect(sale.value).toBe(q2.value)
     expect(sale.pnl).toBeGreaterThan(0)
   })
 

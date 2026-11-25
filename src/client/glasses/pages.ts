@@ -1,7 +1,8 @@
 import { cents, money } from '../../shared/format'
+import { saleValue } from '../../shared/guardrails'
 import { CHIP_BOX, CURVE_BOX, FACT_BOX, FACT_MAX_PX, FOOT_BOX, FULL_MAX_PX, HERO_BOX, PAD, SCREEN_H, SCREEN_W, TITLE_BOX, TITLE_MAX_PX } from '../../shared/layout'
 import type { Gray4 } from '../../shared/render/canvas'
-import { barsScene, blockedScene, burstScene, curveScene, heroScene, micScene, pnlScene, quoteScene, receiptScene, resultScene, stakeScene } from '../../shared/render/scenes'
+import { barsScene, blockedScene, burstScene, curveScene, heroScene, loadingScene, micScene, pnlScene, quoteScene, receiptScene, resultScene, stakeScene } from '../../shared/render/scenes'
 import { fitFirst, fits, textWidth, wordFit } from '../../shared/title'
 import { TOPIC_LABEL } from '../../shared/topics'
 import type { Card, CashoutQuote, GuardrailBlock, PaperBet, PaperQuote, PortfolioSummary, Topic } from '../../shared/types'
@@ -106,7 +107,7 @@ export function positionPnl(c: Card): number | null {
   const pos = c.position
   if (!pos) return null
   const price = c.market.outcomes[pos.outcomeIndex]?.price
-  return price == null ? null : Math.round((pos.shares * price - pos.stake) * 100) / 100
+  return price == null ? null : Math.round((saleValue(pos.lots ?? [pos.shares], price) - pos.stake) * 100) / 100
 }
 
 /** "▲$10.77" / "▼$3.20": the firmware font has the triangles, and they read faster than a sign. */
@@ -369,7 +370,7 @@ export function loadingPage(text = 'Finding your market…'): Page {
   return {
     layout: 'center',
     texts: [evt(), title('OddsUp'), chip('PAPER'), fact(centered(text, FACT_MAX_PX)), foot(' ')],
-    images: [img(ID.center, 'center', CENTER_BOX, micScene(0), 'loading', 2)],
+    images: [img(ID.center, 'center', CENTER_BOX, loadingScene(), 'loading', 2)],
     menu: MENU_ITEMS,
   }
 }

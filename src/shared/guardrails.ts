@@ -82,6 +82,17 @@ export function nearestStakeIndex(stake: number): number {
   return best
 }
 
+/**
+ * Paper dollars for selling a position at one price. `lots` is the shares of each open bet: every bet
+ * is closed on its own, to the nearest cent. The glasses card and the cash-out quote both call this,
+ * so "You ▲$7.91" on the card is exactly the amount the cash-out screen offers.
+ */
+export function saleValue(lots: number[], price: number): number {
+  const p = Math.min(0.999, Math.max(0.001, price))
+  const cents = lots.reduce((a, shares) => a + Math.round(shares * p * 100 + 1e-6), 0)
+  return cents / 100
+}
+
 /** Shares bought and payout if the outcome resolves YES, at a paper fill price. */
 export function paperFill(stake: number, price: number): { shares: number; payout: number } {
   const p = Math.min(0.999, Math.max(0.001, price))

@@ -298,6 +298,17 @@ export function barsScene(values: readonly number[]): Gray4 {
   return c
 }
 
+/** Loading: a quiet ring with one bright quarter. Not the microphone: nobody is listening. */
+export function loadingScene(): Gray4 {
+  const c = new Gray4(IMG_W, IMG_H)
+  const cx = IMG_W / 2
+  const cy = IMG_H / 2 + 4
+  c.ring(cx, cy, 40, 2.4, 4)
+  c.polyline(arcPoints(cx, cy, 40, 40, -90, 0, 24), 3.4, 15)
+  c.glow(3, 0.4)
+  return c
+}
+
 export function micScene(level: number): Gray4 {
   const c = new Gray4(IMG_W, IMG_H)
   const cx = IMG_W / 2
