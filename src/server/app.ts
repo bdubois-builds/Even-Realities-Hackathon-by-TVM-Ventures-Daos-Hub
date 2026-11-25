@@ -17,7 +17,7 @@ export interface AppDeps {
   hub: LiveHub
   stt: SttProviderImpl
   mockStt: MockStt
-  demo?: { reset: () => void; retake?: () => void; state: () => Record<string, unknown> }
+  demo?: { reset: () => void; retake?: () => void; skip?: (minute: number) => boolean; state: () => Record<string, unknown> }
   presence?: Presence
   telegram?: TelegramBot | null
   log?: (line: string) => void
@@ -241,6 +241,13 @@ export function createApp(deps: AppDeps): Server {
     route('POST', '/v1/demo/retake', (c) => {
       local(c)
       deps.demo?.retake?.()
+      return { ok: true }
+    }, false)
+    route('POST', '/v1/demo/skip', async (c) => {
+      local(c)
+      const b = (await c.body()) as { minute?: unknown }
+      if (typeof b?.minute !== 'number' || !Number.isFinite(b.minute) || b.minute < 0) throw new HttpErr(400, 'minute required')
+      if (!deps.demo?.skip?.(b.minute)) throw new HttpErr(409, 'the replay is already past that minute')
       return { ok: true }
     }, false)
     route('GET', '/v1/demo/state', () => deps.demo?.state() ?? {}, false)

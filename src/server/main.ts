@@ -67,18 +67,18 @@ async function main() {
     // A restart is a fresh take: empty paper ledger, but sessions, settings and Telegram links stay.
     db.exec('DELETE FROM paper_bets; DELETE FROM quotes; DELETE FROM history; DELETE FROM telegram_mutes; DELETE FROM telegram_pairing;')
     const service = new Service(db, store, clock, brain, { demo: true, demoPersona: persona })
-    /** Rebuild market state up to the start minute, then let the clock run from there. */
-    const rewind = () => {
+    /** Rebuild market state up to a minute of the replay (the start minute by default), then let the clock run from there. */
+    const rewind = (at = startAt) => {
       store.reset()
       hub.reset()
-      // Rebuild the match up to the start minute without telling anyone: connected glasses must
+      // Rebuild the match up to that minute without telling anyone: connected glasses must
       // not be flooded with an hour of old updates, and old goals are not news.
       hub.muted = true
-      if (store.replay && startAt > meta.t0) runReplay(store.replay, hub, 0, startAt)
+      if (store.replay && at > meta.t0) runReplay(store.replay, hub, 0, at)
       hub.muted = false
       hub.reset()
-      clock.reset(startAt)
-      driver?.seek(startAt)
+      clock.reset(at)
+      driver?.seek(at)
     }
     const reset = () => {
       resetDb(db)
@@ -91,6 +91,16 @@ async function main() {
       db.exec('DELETE FROM paper_bets; DELETE FROM quotes; DELETE FROM history; DELETE FROM telegram_mutes;')
       telegram?.resetAlerts()
       rewind()
+    }
+    /** "Later that evening": jump forward to a minute of the match and keep the paper ledger, so a bet
+     *  placed at kickoff is still there at 62'. Forward only: going back is a retake. Bets on a market
+     *  that was decided in between settle at once. */
+    const skip = (minute: number): boolean => {
+      const at = meta.t0 + minute * 60_000
+      if (!store.replay || at <= clock.now() || at >= meta.t0 + store.replay.durationMs) return false
+      rewind(at)
+      service.settleOpen()
+      return true
     }
     /** The replay reached its end and starts over: time went backwards, so the paper ledger must not be read against it. */
     const loop = () => {
@@ -118,6 +128,7 @@ async function main() {
       demo: {
         reset,
         retake,
+        skip,
         state: () => ({
           virtualNow: clock.now(),
           t0: meta.t0,
