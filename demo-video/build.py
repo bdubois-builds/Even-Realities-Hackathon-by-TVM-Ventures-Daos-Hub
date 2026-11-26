@@ -452,6 +452,7 @@ BASE = None
 LENS = {'center': (384, 200, 1152), 'side': (84, 262, 920)}
 POV_LENS = (76, 168, 800)      # with footage behind: the display sits top-left, the match stays visible
 POV = False                    # set per frame by render()
+POV_LABEL = 'Glasses display: Even Hub simulator capture, overlaid on my own footage'
 
 
 def hide_scoreboard(img):
@@ -505,6 +506,9 @@ class Footage:
         spec = json.load(open(path))
         if 'lens' in spec:
             POV_LENS = tuple(spec['lens'])
+        if 'label' in spec:              # what the display is laid over, said on screen
+            global POV_LABEL
+            POV_LABEL = spec['label']
         root = os.path.dirname(os.path.abspath(path))
         self.clips = []
         for c in spec['clips']:
@@ -710,7 +714,7 @@ def draw_lens(img, t, lens):
         region = np.asarray(img.crop((x, y, x + w, y + h)), dtype=np.int16)
         glow = np.asarray(hud_frame(idx, w), dtype=np.int16)
         img.paste(Image.fromarray(np.clip(region + glow, 0, 255).astype('uint8'), 'RGB'), (x, y))   # a see-through display adds light
-        d.text((x, y - pad - 26), 'Glasses display: Even Hub simulator capture, overlaid on my own footage', font=fc, fill=(214, 224, 217))
+        d.text((x, y - pad - 26), POV_LABEL, font=fc, fill=(214, 224, 217))
     else:
         rounded(d, (x - pad, y - pad, x + w + pad, y + h + pad), round(w * 0.045), fill=(0, 0, 0), outline=(22, 34, 26) if off else (34, 66, 44), width=3)
         if not off:

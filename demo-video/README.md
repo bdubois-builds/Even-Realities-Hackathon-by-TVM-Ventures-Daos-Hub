@@ -95,3 +95,46 @@ What the footage cut does that a viewer should know:
 - **The return from the door shows the penalty itself.** In the story the wearer learns of the goal from Telegram while away; the picture is what the monitor showed at that minute of the replay.
 
 `demo-video/footage/` and `footage.json` are git-ignored: personal footage does not belong in this repository.
+
+## The animated cut
+
+The same story with no filmed footage at all: the wearer's view is a 3D room built and rendered by program, and the match on its monitor is drawn by program too.
+
+```bash
+pip install bpy opencv-python-headless
+```
+
+```bash
+python3 demo-video/virtual/scene.py pano demo-video/.cache/virtual
+```
+
+```bash
+python3 demo-video/virtual/scene.py walk demo-video/.cache/virtual
+```
+
+```bash
+python3 demo-video/virtual/scene.py hand demo-video/.cache/virtual
+```
+
+```bash
+ODDSUP_VO=demo-video/vo-mine python3 demo-video/virtual/world.py render demo-video/footage/virtual/bg.mp4
+```
+
+```bash
+ODDSUP_VO=demo-video/vo-mine python3 demo-video/build.py --footage demo-video/footage-virtual.json render demo-video/out/oddsup-virtual.mp4
+```
+
+| File | What it does |
+| --- | --- |
+| `virtual/scene.py` | The set, in Blender (Cycles): a desk with a monitor, a hallway, a front door, a courier. Boxes, cylinders and spheres only; nothing is imported. |
+| `virtual/match.py` | The match on the monitor: a pitch seen from a gantry, two teams of simple figures, a scoreboard. |
+| `virtual/view.py` | Turns the head: the seated view is rendered once in every direction, as two light passes (the room's lamps, the monitor alone), and re-projected for each frame. Light adds up, so the monitor's picture and its glow on the walls are put in afterwards. |
+| `virtual/world.py` | Assembles the background frame by frame from the narration's anchors: where the head looks, when the hand goes up to the temple, the walk to the door. |
+
+About an hour on four CPU cores: 17 minutes for the panorama, 17 for the walk, 8 to assemble, 2 for the edit.
+
+What a viewer should know about this cut:
+
+- **Only the glasses display is a recording.** It is the same simulator capture as in the other cuts. The room, the hand, the courier and the match are computer-generated, and the label on screen says so.
+- **The match is scripted, not simulated from data.** It scores when the story does: Arsenal at 5:40, Paris from the penalty spot in the 65th minute. It shows no broadcast picture, club badge or sponsor.
+- **The penalty is shown as a replay** when the wearer comes back from the door, with a REPLAY tag on the monitor: by then the goal has already been announced by Telegram.
