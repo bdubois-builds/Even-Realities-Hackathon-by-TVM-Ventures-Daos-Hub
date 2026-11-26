@@ -188,6 +188,7 @@ def durations():
 
 DUR = durations()
 SUB = {cid: sub for cid, _, sub in CUES}
+SAY = {cid: say_ for cid, say_, _ in CUES}
 
 # ---------------------------------------------------------------- timeline
 audio = []      # (t, cue id)
@@ -212,6 +213,15 @@ def say(cid, gap=0.32):
     mark[cid] = (t0, t0 + DUR[cid])
     cur = t0 + DUR[cid] + gap
     return t0
+
+
+def at(cid, word, shift=0.0):
+    """When a word of a cue is spoken, estimated from its place in the sentence. It follows a re-recorded voice."""
+    text = SAY[cid].lower()
+    i = text.find(word.lower())
+    assert i >= 0, (cid, word)
+    t0, t1 = mark[cid]
+    return t0 + (t1 - t0) * i / len(text) + shift
 
 
 def show(t, i):
@@ -251,14 +261,17 @@ def build_timeline():
     anchor['kickoff'] = t
     layout_ev.append((t, 'center'))
     chapter_ev.append((t, "5′", 'First bet'))
-    show(t, 0)
+    show(t, -1)                                   # the display is dark until the tap
     t = say('02a')
-    play(t + 2.05, 1, 5)
+    card = at('02a', 'I just tap', 0.5)
+    anchor['open'] = card - (FT[1] - FT[0])       # the tap; the app takes as long to open as it did in the recording
+    show(anchor['open'], 0)
+    play(card, 1, 5)
     say('02b')
     t = say('02c', 0.3)
-    high(t + 0.75, mark['02c'][1] + 0.2, 'odds')
-    high(t + 1.6, mark['02c'][1] + 0.2, 'score')
-    high(t + 2.3, mark['02c'][1] + 0.2, 'trend')
+    high(at('02c', 'the odds'), mark['02c'][1] + 0.2, 'odds')
+    high(at('02c', 'the score'), mark['02c'][1] + 0.2, 'score')
+    high(at('02c', 'the trend'), mark['02c'][1] + 0.2, 'trend')
     say('02d', 0.6)
 
     t = say('03a', 1.05)
@@ -270,9 +283,9 @@ def build_timeline():
     hint(te - 0.1, 'tap', 'confirm')
     play(te + 0.25, 12, 14)
     t = say('04c', 0.45)
-    high(t + 1.2, mark['04c'][1] + 0.3, 'paper')
-    high(t + 3.1, mark['04c'][1] + 0.3, 'cap')
-    high(t + 4.1, mark['04c'][1] + 0.3, 'cool')
+    high(at('04c', 'paper trading'), mark['04c'][1] + 0.3, 'paper')
+    high(at('04c', 'a daily cap'), mark['04c'][1] + 0.3, 'cap')
+    high(at('04c', 'a cool-down'), mark['04c'][1] + 0.3, 'cool')
 
     t = say('05a', 2.6)
     hint(t + 0.15, 'swipe', 'share')
@@ -291,20 +304,20 @@ def build_timeline():
     layout_ev.append((t, 'center'))
     show(t, 22)
     t = say('06a')
-    play(t + 1.0, 23, 26)
+    play(at('06a', 'Arsenal', -0.1), 23, 26)
     say('06b', 0.5)
     t = say('07a', 0.5)
     layout_ev.append((t - 0.3, 'side'))
     panel_ev.append((t + 0.1, 'tg-friend'))
-    show(t + 2.3, 27)
-    high(t + 2.3, mark['07a'][1] + 0.4, 'friend')
+    show(at('07a', 'backs Arsenal'), 27)
+    high(at('07a', 'backs Arsenal'), mark['07a'][1] + 0.4, 'friend')
     t = say('08a', 0.9)
     panel_ev.append((t - 0.25, None))
     layout_ev.append((t - 0.2, 'center'))
     show(t - 0.2, 28)
     play(t + 0.35, 29, 31)
-    show(t + 3.3, 33)
-    high(t + 2.9, mark['08a'][1] + 0.5, 'pnl')
+    show(at('08a', 'my bet is down', 0.4), 33)
+    high(at('08a', 'my bet is down'), mark['08a'][1] + 0.5, 'pnl')
 
     # ---- 4. 62': bet more
     t = cur - 0.55
@@ -331,14 +344,14 @@ def build_timeline():
     anchor['door'] = t
     play(t - 0.1, 48, 49)
     t = say('10a')
-    show(t + 1.25, -1)
+    show(at('10a', 'I close', 0.3), -1)
     t = say('10b', 0.45)
     layout_ev.append((t + 0.4, 'side'))
     t = say('11a')
     anchor['goal'] = t
     panel_ev.append((t - 0.1, 'tg-alert'))
     t = say('11b', 0.9)
-    high(t + 2.9, mark['11b'][1] + 0.8, 'alert-bets')
+    high(at('11b', 'with both'), mark['11b'][1] + 0.8, 'alert-bets')
 
     # ---- 6. back: cash out, share
     t = cur - 0.4
@@ -347,7 +360,7 @@ def build_timeline():
     panel_ev.append((t - 0.15, None))
     layout_ev.append((t, 'center'))
     t = say('12a')
-    play(t + 1.45, 63, 64)
+    play(at('12a', 'One tap', 0.5), 63, 64)
     t = say('12b', 0.45)
     high(t + 0.6, mark['12b'][1] + 0.2, 'up')
     t = say('12c', 0.7)
@@ -468,7 +481,8 @@ class Footage:
     `at` is a timeline anchor (title, kickoff, arsenal, later, door, goal, back, or a gesture: speak, confirm, share,
     done, my-bet, bet-more, confirm2, cash-out, confirm3, share2); a clip runs until the next one starts and holds its
     last frame if it is too short. Sound is never used. Optional top-level "lens": [x, y, width] places the display.
-    "hide_scoreboard": true blurs the broadcast clock on a filmed screen, for a shot used at another minute."""
+    "hide_scoreboard": true blurs the broadcast clock on a filmed screen, for a shot used at another minute.
+    "out": <seconds> stretches the clip so that in..out lasts exactly until the next clip starts."""
 
     def __init__(self, path):
         global POV_LENS
@@ -483,13 +497,18 @@ class Footage:
             self.clips.append(dict(t=anchor[c['at']] + c.get('offset', 0), file=f, start=c.get('in', 0.0), speed=c.get('speed', 1.0), dim=c.get('dim', 0.8), dur=dur, loop=c.get('loop', False),
                                    hide=c.get('hide_scoreboard', False)))
         self.clips.sort(key=lambda c: c['t'])
+        for c, raw, nxt in zip(self.clips, sorted(spec['clips'], key=lambda r: anchor[r['at']] + r.get('offset', 0)), self.clips[1:] + [dict(t=anchor['proof'])]):
+            if 'out' in raw:          # play in..out over exactly the time until the next clip
+                c['speed'] = max(0.2, min(1.5, (raw['out'] - c['start']) / max(0.1, nxt['t'] - c['t'])))
         self.end = anchor['proof']
         self.proc, self.key, self.next, self.last = None, None, 0, None
 
     def _open(self, clip, src_t):
         if self.proc:
             self.proc.kill()
-        vf = f"setpts=PTS/{clip['speed']},fps={FPS},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}"
+        even = abs(clip['speed'] - 1) < 1e-3 or abs(clip['speed'] - 0.5) < 1e-3
+        pace = f'fps={FPS}' if even else f'framerate=fps={FPS}'     # other speeds: blend neighbouring frames, no stutter
+        vf = f"setpts=PTS/{clip['speed']:.5f},{pace},scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H}"
         self.proc = subprocess.Popen(['ffmpeg', '-v', 'error', '-ss', f'{src_t:.3f}', '-i', clip['file'], '-an', '-vf', vf, '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
 
     def frame(self, t):
@@ -1066,7 +1085,7 @@ def scene_end(img, t, t0):
     f = font('InterDisplay-Bold', 64)
     widths = [f.getlength(w_) for w_ in words]
     xx = (W - (sum(widths) + 2 * 60)) / 2
-    start = mark['14d'][0] + DUR['14d'] * 0.52
+    start = at('14d', 'read it')
     for i, w_ in enumerate(words):
         if t >= start + i * 0.62:
             d.text((xx, 640), w_, font=f, fill=GREEN)

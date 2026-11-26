@@ -30,7 +30,7 @@ python3 demo-video/build.py voice
 python3 demo-video/build.py render demo-video/out/oddsup.mp4
 ```
 
-`voice` writes a provisional narration with `pico2wave`, one WAV per sentence in `demo-video/vo/`. To use a recorded voice, replace those files (same names, any sample rate); the timeline follows their lengths. The sentences are in `cues.py`.
+`voice` writes a provisional narration with `pico2wave`, one WAV per sentence in `demo-video/vo/`. To use a recorded voice, replace those files (same names, any sample rate); the timeline follows their lengths. The sentences are in `cues.py`. What happens on screen during a sentence is tied to its words (`at('02c', 'the odds')` in `build.py`), so a rewritten sentence has to keep those words or the lookup has to be updated.
 
 `build.py plan` prints the timeline, `build.py stills <dir> <seconds...>` renders single frames for review. `ODDSUP_CRF` sets the x264 quality (19 by default; a higher number gives a smaller file, useful with footage).
 
@@ -44,19 +44,20 @@ python3 demo-video/build.py --footage demo-video/footage.json render demo-video/
 
 The clips play behind the glasses display, which is then added on top as light, the way a see-through display adds to what you see. The label on screen says it is a simulator capture laid over the footage. The sound of the clips is never used.
 
-`footage.example.json` is the mapping used for the submitted cut. Each entry starts a clip at a timeline anchor:
+`footage.example.json` is the mapping used for the submitted cut: eighteen segments from five clips. Each entry starts a clip at a timeline anchor:
 
 ```json
 { "lens": [76, 168, 800],
   "clips": [
-  { "at": "title",   "offset": 0,     "file": "footage/sdr60/6645.mp4", "in": 1.975, "speed": 0.5, "dim": 0.62 },
-  { "at": "kickoff", "offset": -2.04, "file": "footage/sdr60/6645.mp4", "in": 7.4 },
+  { "at": "title",   "offset": 0,     "file": "footage/sdr60/6645.mp4", "in": 0, "out": 7.4, "dim": 0.62 },
+  { "at": "open",    "offset": -2.05, "file": "footage/sdr60/6645.mp4", "in": 7.4, "speed": 1 },
   { "at": "door",    "offset": 0,     "file": "footage/sdr60/6647.mp4", "in": 1.3, "hide_scoreboard": true }
 ] }
 ```
 
-- `at` is an anchor: `title`, `kickoff`, `arsenal`, `later`, `door`, `goal`, `back`, or a gesture hint (`speak`, `confirm`, `share`, `done`, `my-bet`, `bet-more`, `confirm2`, `cash-out`, `confirm3`, `share2`). Anchors follow the narration, so the mapping survives a re-recorded voice.
+- `at` is an anchor: `title`, `kickoff`, `open` (the tap that opens the app), `arsenal`, `later`, `door`, `goal`, `back`, or a gesture hint (`speak`, `confirm`, `share`, `done`, `my-bet`, `bet-more`, `confirm2`, `cash-out`, `confirm3`, `share2`). Anchors follow the narration, so the mapping survives a re-recorded voice.
 - `offset` is in seconds after the anchor, `in` is where the clip starts, `speed` 0.5 plays it at half speed, `dim` darkens it (0.8 by default), `loop` repeats it.
+- `out` stretches the clip instead of giving a speed: `in`..`out` lasts exactly until the next clip starts, whatever the length of the narration in between. Speeds other than 1 and 0.5 blend neighbouring frames.
 - `hide_scoreboard` blurs the broadcast's clock and score on a screen filmed in the shot.
 - A clip runs until the next one starts and holds its last frame if it is too short.
 - `lens` is the position and width of the display over the footage.
@@ -70,7 +71,7 @@ ffmpeg -i IMG_0001.MOV -an -vf "scale=1920:1080,zscale=t=linear:npl=203,format=g
 What the footage cut does that a viewer should know:
 
 - **The footage is the author watching a replay of the final on a monitor.** It was filmed in one evening, at the 5th minute (Arsenal's goal) and from the 61st to the 76th (PSG's penalty). No glasses were worn: the display is the simulator capture.
-- **Calm stretches and the unlocking of the door run at half speed** so the pictures last as long as the narration. The taps on the temple and both goals play at normal speed.
+- **Calm stretches, the walk to the door and its unlocking are slowed, to about half speed,** so the pictures last as long as the narration. The taps on the temple and both goals play at normal speed.
 - **Three shots are out of order, and their scoreboard is blurred.** A hand-to-temple shot filmed at the 76th minute is used in the first-bet section (5th minute in the story); another filmed at the 72nd is used for the cash-out (66th); the door shot was filmed at the 72nd and stands for the 65th. In those shots the broadcast's clock and score are blurred on the monitor (`"hide_scoreboard": true`), so the picture does not show a minute or a score that contradicts the display. Everywhere else the monitor is left as filmed.
 - **The return from the door shows the penalty itself.** In the story the wearer learns of the goal from Telegram while away; the picture is what the monitor showed at that minute of the replay.
 
