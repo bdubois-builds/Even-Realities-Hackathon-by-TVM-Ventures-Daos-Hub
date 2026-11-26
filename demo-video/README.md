@@ -62,7 +62,7 @@ python3 demo-video/build.py --footage demo-video/footage.json render demo-video/
 
 The clips play behind the glasses display, which is then added on top as light, the way a see-through display adds to what you see. The label on screen says it is a simulator capture laid over the footage. The sound of the clips is never used.
 
-`footage.example.json` is the mapping used for the submitted cut: eighteen segments from five clips. Each entry starts a clip at a timeline anchor:
+`footage.example.json` is the mapping used for the submitted cut: seventeen segments from five clips. Each entry starts a clip at a timeline anchor:
 
 ```json
 { "lens": [76, 168, 800],
@@ -91,6 +91,7 @@ What the footage cut does that a viewer should know:
 - **The footage is the author watching a replay of the final on a monitor.** It was filmed in one evening, at the 5th minute (Arsenal's goal) and from the 61st to the 76th (PSG's penalty). No glasses were worn: the display is the simulator capture.
 - **Calm stretches, the walk to the door and its unlocking are slowed, to about half speed,** so the pictures last as long as the narration. The taps on the temple and both goals play at normal speed.
 - **Three shots are out of order, and their scoreboard is blurred.** A hand-to-temple shot filmed at the 76th minute is used in the first-bet section (5th minute in the story); another filmed at the 72nd is used for the cash-out (66th); the door shot was filmed at the 72nd and stands for the 65th. In those shots the broadcast's clock and score are blurred on the monitor (`"hide_scoreboard": true`), so the picture does not show a minute or a score that contradicts the display. Everywhere else the monitor is left as filmed.
+- **The 62nd-minute shot stops before the foul.** The clip filmed from the 61st minute goes on to show the foul and the referee giving the penalty; the cut ends it before that, because in the story the second bet is placed while nothing has happened yet.
 - **The return from the door shows the penalty itself.** In the story the wearer learns of the goal from Telegram while away; the picture is what the monitor showed at that minute of the replay.
 
 `demo-video/footage/` and `footage.json` are git-ignored: personal footage does not belong in this repository.
