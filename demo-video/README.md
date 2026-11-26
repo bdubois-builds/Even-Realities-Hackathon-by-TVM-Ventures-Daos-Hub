@@ -44,13 +44,34 @@ python3 demo-video/build.py --footage demo-video/footage.json render demo-video/
 
 The clips play behind the glasses display, which is then added on top as light, the way a see-through display adds to what you see. The label on screen says it is a simulator capture laid over the footage. The sound of the clips is never used.
 
+`footage.example.json` is the mapping used for the submitted cut. Each entry starts a clip at a timeline anchor:
+
 ```json
-{ "clips": [
-  { "at": "title",   "file": "footage/kickoff.mov", "in": 0 },
-  { "at": "arsenal", "file": "footage/arsenal-goal.mov", "in": 3.5 },
-  { "at": "door",    "file": "footage/door.mov" },
-  { "at": "back",    "file": "footage/psg-goal.mov", "in": 12 }
+{ "lens": [76, 168, 800],
+  "clips": [
+  { "at": "title",   "offset": 0,     "file": "footage/sdr60/6645.mp4", "in": 1.975, "speed": 0.5, "dim": 0.62 },
+  { "at": "kickoff", "offset": -2.04, "file": "footage/sdr60/6645.mp4", "in": 7.4 },
+  { "at": "door",    "offset": 0,     "file": "footage/sdr60/6647.mp4", "in": 1.3, "hide_scoreboard": true }
 ] }
 ```
 
-`at` is one of `title`, `kickoff`, `arsenal`, `later`, `door`, `goal`, `back`. A clip runs until the next one starts and holds its last frame if it is too short. Optional keys per clip: `offset` (seconds after the anchor), `speed`, `dim` (brightness, 0.8 by default) and `loop`. `demo-video/footage/` and `footage.json` are git-ignored: personal footage does not belong in this repository.
+- `at` is an anchor: `title`, `kickoff`, `arsenal`, `later`, `door`, `goal`, `back`, or a gesture hint (`speak`, `confirm`, `share`, `done`, `my-bet`, `bet-more`, `confirm2`, `cash-out`, `confirm3`, `share2`). Anchors follow the narration, so the mapping survives a re-recorded voice.
+- `offset` is in seconds after the anchor, `in` is where the clip starts, `speed` 0.5 plays it at half speed, `dim` darkens it (0.8 by default), `loop` repeats it.
+- `hide_scoreboard` blurs the broadcast's clock and score on a screen filmed in the shot.
+- A clip runs until the next one starts and holds its last frame if it is too short.
+- `lens` is the position and width of the display over the footage.
+
+Phone footage in HDR has to be converted first, or the colours come out washed. This makes a 1080p copy at the original frame rate, which keeps half-speed playback smooth:
+
+```bash
+ffmpeg -i IMG_0001.MOV -an -vf "scale=1920:1080,zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=tonemap=mobius:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p" -c:v libx264 -crf 16 -g 30 footage/sdr60/0001.mp4
+```
+
+What the footage cut does that a viewer should know:
+
+- **The footage is the author watching a replay of the final on a monitor.** It was filmed in one evening, at the 5th minute (Arsenal's goal) and from the 61st to the 76th (PSG's penalty). No glasses were worn: the display is the simulator capture.
+- **Calm stretches and the unlocking of the door run at half speed** so the pictures last as long as the narration. The taps on the temple and both goals play at normal speed.
+- **Three shots are out of order, and their scoreboard is blurred.** A hand-to-temple shot filmed at the 76th minute is used in the first-bet section (5th minute in the story); another filmed at the 72nd is used for the cash-out (66th); the door shot was filmed at the 72nd and stands for the 65th. In those shots the broadcast's clock and score are blurred on the monitor (`"hide_scoreboard": true`), so the picture does not show a minute or a score that contradicts the display. Everywhere else the monitor is left as filmed.
+- **The return from the door shows the penalty itself.** In the story the wearer learns of the goal from Telegram while away; the picture is what the monitor showed at that minute of the replay.
+
+`demo-video/footage/` and `footage.json` are git-ignored: personal footage does not belong in this repository.

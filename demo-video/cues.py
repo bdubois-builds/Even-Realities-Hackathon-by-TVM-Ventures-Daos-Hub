@@ -25,7 +25,7 @@ CUES = [
  ('10b', "G 2 shows nothing in the background, so Odds Up hands over to Telegram.", "G2 shows nothing in the background, so OddsUp hands over to Telegram."),
  ('11a', "Goal! Paris equalise.", "Goal! Paris equalise."),
  ('11b', "I'm at the door, glasses off, and the alert still finds me, with my bets on it.", "I'm at the door, glasses off, and the alert still finds me, with my bets on it."),
- ('12a', "Back on the couch. One tap, one refresh.", "Back on the couch. One tap, one refresh."),
+ ('12a', "Back at my desk. One tap, one refresh.", "Back at my desk. One tap, one refresh."),
  ('12b', "My twenty dollars are now worth almost twenty-eight.", "My twenty dollars are now worth almost twenty-eight."),
  ('12c', "Tap: cash out.", "Tap: cash out."),
  ('12d', "Tap: done. Plus seven dollars ninety-one.", "Tap: done. Plus $7.91."),

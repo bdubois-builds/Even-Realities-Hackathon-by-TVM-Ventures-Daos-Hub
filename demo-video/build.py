@@ -227,6 +227,10 @@ def play(t, a, b):
 
 def hint(t, kind, label, dur=1.25):
     hints.append((t, t + dur, kind, label))
+    key, n = label.replace(' ', '-'), 1          # each gesture is also a footage anchor: speak, confirm, confirm2, share…
+    while (key if n == 1 else f'{key}{n}') in anchor:
+        n += 1
+    anchor[key if n == 1 else f'{key}{n}'] = t
 
 
 def high(t0, t1, key):
@@ -421,20 +425,63 @@ POV_LENS = (76, 168, 800)      # with footage behind: the display sits top-left,
 POV = False                    # set per frame by render()
 
 
+def hide_scoreboard(img):
+    """Blurs the broadcast's clock-and-score strip on a screen filmed in the shot (in place). Used for shots that are
+    placed at another minute of the match than the one they were filmed at. The screen is found by its pitch: the
+    largest block of green; the strip sits above the pitch, on the left."""
+    small = np.asarray(img.resize((W // 4, H // 4), Image.BILINEAR), dtype=np.int16)
+    r, g, b = small[..., 0], small[..., 1], small[..., 2]
+    green = (g > r + 30) & (g > b + 30) & (g > 70)
+
+    def run(v, floor):
+        on = v > max(floor, 0.4 * v.max())
+        best, start = (0, 0), None
+        for i, x in enumerate(list(on) + [False]):
+            if x and start is None:
+                start = i
+            elif not x and start is not None:
+                if i - start > best[1] - best[0]:
+                    best = (start, i)
+                start = None
+        return best
+
+    x0, x1 = run(green.sum(0), 6)
+    if x1 - x0 < 50:
+        return
+    y0, y1 = run(green[:, x0:x1].sum(1), 0.3 * (x1 - x0))
+    pw, ph = (x1 - x0) * 4, (y1 - y0) * 4
+    if ph < 60:
+        return
+    px, py = x0 * 4, y0 * 4
+    box = (max(0, int(px - 0.03 * pw)), max(0, int(py - 0.85 * ph)), min(W, int(px + 0.45 * pw)), max(0, int(py - 0.22 * ph)))
+    if box[3] - box[1] < 12 or box[2] - box[0] < 40:
+        return
+    patch = img.crop(box).filter(ImageFilter.GaussianBlur(14))
+    mask = Image.new('L', patch.size, 0)
+    ImageDraw.Draw(mask).rectangle((10, 8, patch.size[0] - 10, patch.size[1] - 8), fill=255)
+    img.paste(patch, box[:2], mask.filter(ImageFilter.GaussianBlur(6)))
+
+
 class Footage:
     """First-person clips played behind the glasses display, up to the simulator section.
     JSON: {"clips": [{"at": "kickoff", "offset": 0, "file": "footage/kickoff.mov", "in": 2.5, "speed": 1, "dim": 0.8}]}
-    `at` is a timeline anchor (title, kickoff, arsenal, later, door, goal, back); a clip runs until the next one starts
-    and holds its last frame if it is too short. Sound is never used."""
+    `at` is a timeline anchor (title, kickoff, arsenal, later, door, goal, back, or a gesture: speak, confirm, share,
+    done, my-bet, bet-more, confirm2, cash-out, confirm3, share2); a clip runs until the next one starts and holds its
+    last frame if it is too short. Sound is never used. Optional top-level "lens": [x, y, width] places the display.
+    "hide_scoreboard": true blurs the broadcast clock on a filmed screen, for a shot used at another minute."""
 
     def __init__(self, path):
+        global POV_LENS
         spec = json.load(open(path))
+        if 'lens' in spec:
+            POV_LENS = tuple(spec['lens'])
         root = os.path.dirname(os.path.abspath(path))
         self.clips = []
         for c in spec['clips']:
             f = c['file'] if os.path.isabs(c['file']) else os.path.join(root, c['file'])
             dur = float(subprocess.check_output(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', f]).decode().strip())
-            self.clips.append(dict(t=anchor[c['at']] + c.get('offset', 0), file=f, start=c.get('in', 0.0), speed=c.get('speed', 1.0), dim=c.get('dim', 0.8), dur=dur, loop=c.get('loop', False)))
+            self.clips.append(dict(t=anchor[c['at']] + c.get('offset', 0), file=f, start=c.get('in', 0.0), speed=c.get('speed', 1.0), dim=c.get('dim', 0.8), dur=dur, loop=c.get('loop', False),
+                                   hide=c.get('hide_scoreboard', False)))
         self.clips.sort(key=lambda c: c['t'])
         self.end = anchor['proof']
         self.proc, self.key, self.next, self.last = None, None, 0, None
@@ -468,6 +515,8 @@ class Footage:
         self.next = n + 1
         if len(raw) == W * H * 3:
             self.last = Image.frombytes('RGB', (W, H), raw)
+            if clip['hide']:
+                hide_scoreboard(self.last)
         if self.last is None:
             return None
         return self._dim(self.last, clip)
@@ -1068,9 +1117,9 @@ def render(t):
     dt = t - t0
     nxt = next((e[0] for e in scene_ev if e[0] > t), None)
     k = 1.0
-    if t0 > 0 and dt < 0.2:
+    if t0 > 0 and dt < 0.2 and not (FOOTAGE and name == 'hud'):         # with footage the title runs straight into the story
         k = dt / 0.2
-    if nxt is not None and nxt - t < 0.15:
+    if nxt is not None and nxt - t < 0.15 and not (FOOTAGE and name == 'title'):
         k = min(k, (nxt - t) / 0.15)
     if t < 0.4:
         k = min(k, t / 0.4)

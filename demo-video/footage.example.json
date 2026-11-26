@@ -1,0 +1,21 @@
+{
+  "lens": [76, 168, 800],
+  "clips": [
+    {"at": "title", "offset": 0, "file": "footage/sdr60/6645.mp4", "in": 1.975, "speed": 0.5, "dim": 0.62},
+    {"at": "kickoff", "offset": -2.04, "file": "footage/sdr60/6645.mp4", "in": 7.4, "speed": 1, "dim": 0.62},
+    {"at": "kickoff", "offset": 2.06, "file": "footage/sdr60/6645.mp4", "in": 11.5, "speed": 0.5, "dim": 0.62},
+    {"at": "speak", "offset": -1.47, "file": "footage/sdr60/6648.mp4", "in": 0, "speed": 1, "dim": 0.62, "hide_scoreboard": true},
+    {"at": "speak", "offset": 1.03, "file": "footage/sdr60/6648.mp4", "in": 2.5, "speed": 0.5, "dim": 0.62, "hide_scoreboard": true},
+    {"at": "confirm", "offset": -1.45, "file": "footage/sdr60/6648.mp4", "in": 4.55, "speed": 1, "dim": 0.62, "hide_scoreboard": true},
+    {"at": "confirm", "offset": 0.75, "file": "footage/sdr60/6648.mp4", "in": 6.75, "speed": 0.5, "dim": 0.62, "hide_scoreboard": true},
+    {"at": "arsenal", "offset": -4.02, "file": "footage/sdr60/6645.mp4", "in": 15.25, "speed": 0.5, "dim": 0.62},
+    {"at": "arsenal", "offset": -0.92, "file": "footage/sdr60/6645.mp4", "in": 16.8, "speed": 1, "dim": 0.62},
+    {"at": "later", "offset": 0, "file": "footage/sdr60/6646.mp4", "in": 0, "speed": 1, "dim": 0.62},
+    {"at": "door", "offset": 0, "file": "footage/sdr60/6647.mp4", "in": 1.3, "speed": 1, "dim": 0.62, "hide_scoreboard": true},
+    {"at": "door", "offset": 5.0, "file": "footage/sdr60/6647.mp4", "in": 6.3, "speed": 0.5, "dim": 0.62},
+    {"at": "door", "offset": 10.4, "file": "footage/sdr60/6647.mp4", "in": 9.0, "speed": 1, "dim": 0.62},
+    {"at": "back", "offset": -0.46, "file": "footage/sdr60/6646.mp4", "in": 31.6, "speed": 1, "dim": 0.62},
+    {"at": "cash-out", "offset": -1.62, "file": "footage/sdr60/6649.mp4", "in": 0, "speed": 1, "dim": 0.62, "hide_scoreboard": true},
+    {"at": "cash-out", "offset": 4.38, "file": "footage/sdr60/6646.mp4", "in": 38.5, "speed": 1, "dim": 0.62}
+  ]
+}
