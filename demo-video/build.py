@@ -7,6 +7,7 @@
 Nothing on the glasses display is drawn here: every frame is a simulator capture, shown at its real speed.
 Usage:
   build.py voice                      synthesize the provisional narration (pico2wave) into vo/
+  build.py voice-import <dir>         use recorded or generated narration: one audio file per cue id in <dir>
   build.py plan                       print the timeline
   build.py stills <dir> t1 t2 ...     PNG stills at the given seconds (review)
   build.py render <out.mp4>           full video with sound
@@ -189,6 +190,10 @@ def durations():
 DUR = durations()
 SUB = {cid: sub for cid, _, sub in CUES}
 SAY = {cid: say_ for cid, say_, _ in CUES}
+try:
+    WORDS = json.load(open(os.path.join(VO, 'words.json')))    # cue id -> [[word, start, end], ...] in seconds from the file start
+except FileNotFoundError:
+    WORDS = {}
 
 # ---------------------------------------------------------------- timeline
 audio = []      # (t, cue id)
@@ -215,12 +220,23 @@ def say(cid, gap=0.32):
     return t0
 
 
+def _plain(text):
+    return ''.join(ch if ch.isalnum() or ch in "' " else ' ' for ch in text.lower()).split()
+
+
 def at(cid, word, shift=0.0):
-    """When a word of a cue is spoken, estimated from its place in the sentence. It follows a re-recorded voice."""
+    """When a word of a cue is spoken. Uses the measured word times of the narration when the voice folder has a
+    words.json (see voice-import); otherwise estimates from the word's place in the sentence."""
+    t0, t1 = mark[cid]
+    want = _plain(word)
+    have = WORDS.get(cid) or []
+    names = [w[0] for w in have]
+    for i in range(len(names) - len(want) + 1):
+        if names[i:i + len(want)] == want:
+            return t0 + have[i][1] + shift
     text = SAY[cid].lower()
     i = text.find(word.lower())
     assert i >= 0, (cid, word)
-    t0, t1 = mark[cid]
     return t0 + (t1 - t0) * i / len(text) + shift
 
 
@@ -1175,6 +1191,35 @@ def voice():
     print(f'{len(CUES)} cues -> {VO}')
 
 
+def voice_import(src):
+    """Takes one audio file per cue (any format, named <cue id>.*) from `src` and writes the narration files:
+    mono, silence trimmed at both ends, and the same loudness from one sentence to the next."""
+    os.makedirs(VO, exist_ok=True)
+    missing = []
+    for cid, _, _ in CUES:
+        found = [f for f in sorted(os.listdir(src)) if os.path.splitext(f)[0] == cid]
+        if not found:
+            missing.append(cid)
+            continue
+        raw = subprocess.check_output(['ffmpeg', '-v', 'error', '-i', os.path.join(src, found[0]), '-af',
+                                       'silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.02,areverse,silenceremove=start_periods=1:start_threshold=-45dB:start_silence=0.05,areverse',
+                                       '-ac', '1', '-ar', '48000', '-f', 's16le', '-'])
+        a = np.frombuffer(raw, dtype=np.int16).astype(np.float32) / 32768
+        loud = a[np.abs(a) > 0.01]
+        rms = float(np.sqrt((loud ** 2).mean())) if len(loud) else 0.0
+        if rms > 0:
+            a = a * min(0.1 / rms, 0.89 / float(np.abs(a).max()))      # speech at about -20 dBFS, peaks under -1 dBFS
+        fade = np.linspace(0, 1, 240, dtype=np.float32)                 # 5 ms in and out: no click at the cut
+        a[:240] *= fade; a[-240:] *= fade[::-1]
+        with wave.open(f'{VO}/{cid}.wav', 'wb') as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(48000)
+            w.writeframes((np.clip(a, -1, 1) * 32767).astype(np.int16).tobytes())
+    if os.path.exists(os.path.join(src, 'words.json')):          # optional word timings from a forced alignment
+        with open(os.path.join(src, 'words.json')) as f, open(os.path.join(VO, 'words.json'), 'w') as o:
+            o.write(f.read())
+    print(f'{len(CUES) - len(missing)} of {len(CUES)} cues -> {VO}' + (f'; missing: {" ".join(missing)}' if missing else ''))
+
+
 def main():
     global FOOTAGE
     if '--footage' in sys.argv:
@@ -1184,6 +1229,8 @@ def main():
     cmd = sys.argv[1]
     if cmd == 'voice':
         return voice()
+    if cmd == 'voice-import':
+        return voice_import(sys.argv[2])
     if cmd == 'plan':
         print(f'total {TOTAL:.1f}s = {int(TOTAL // 60)}:{TOTAL % 60:04.1f}')
         for e in scene_ev: print(f'scene   {e[0]:6.1f}  {e[1]}')

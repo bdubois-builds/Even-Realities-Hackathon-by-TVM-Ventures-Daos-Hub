@@ -8,6 +8,7 @@ data/
 *.log
 e2e/.out/
 demo-video/vo/
+demo-video/vo-*/
 demo-video/out/
 demo-video/.cache/
 demo-video/footage/

@@ -30,11 +30,29 @@ python3 demo-video/build.py voice
 python3 demo-video/build.py render demo-video/out/oddsup.mp4
 ```
 
-`voice` writes a provisional narration with `pico2wave`, one WAV per sentence in `demo-video/vo/`. To use a recorded voice, replace those files (same names, any sample rate); the timeline follows their lengths. The sentences are in `cues.py`. What happens on screen during a sentence is tied to its words (`at('02c', 'the odds')` in `build.py`), so a rewritten sentence has to keep those words or the lookup has to be updated.
+`voice` writes a provisional narration with `pico2wave`, one WAV per sentence in `demo-video/vo/`. The timeline follows the lengths of those files. The sentences are in `cues.py`. What happens on screen during a sentence is tied to its words (`at('02c', 'the odds')` in `build.py`), so a rewritten sentence has to keep those words or the lookup has to be updated.
+
+### Another voice
+
+```bash
+python3 demo-video/voice_split.py takes.json voice-cues
+```
+
+```bash
+ODDSUP_VO=demo-video/vo-mine python3 demo-video/build.py voice-import voice-cues
+```
+
+```bash
+ODDSUP_VO=demo-video/vo-mine python3 demo-video/build.py render demo-video/out/oddsup.mp4
+```
+
+A voice sounds more natural read a paragraph at a time. `voice_split.py` takes paragraph recordings (`takes.json` lists each file and the cues it contains), finds where every word is spoken by forced alignment (`pip install pocketsphinx`), cuts at the quietest point between two sentences and writes `words.json`. `voice-import` then trims and levels the files into the folder named by `ODDSUP_VO`; with `words.json` there, on-screen events are timed from the measured words instead of an estimate. One file per cue, named `<cue id>.wav`, can also be given to `voice-import` directly.
+
+**The voice in the submitted cut is synthetic.** It is text-to-speech (the ElevenLabs engine, through Higgsfield), generated a paragraph at a time and cut with `voice_split.py`. The audio files are not in the repository.
 
 `build.py plan` prints the timeline, `build.py stills <dir> <seconds...>` renders single frames for review. `ODDSUP_CRF` sets the x264 quality (19 by default; a higher number gives a smaller file, useful with footage).
 
-Needs: Python 3 with Pillow and numpy, ffmpeg, the Inter and Noto Color Emoji fonts, `libttspico-utils` for the provisional voice. The recordings need Xvfb (`Xvfb :99 -screen 0 1600x1000x24`).
+Needs: Python 3 with Pillow and numpy, ffmpeg, the Inter and Noto Color Emoji fonts, `libttspico-utils` for the provisional voice, `pocketsphinx` for `voice_split.py`. The recordings need Xvfb (`Xvfb :99 -screen 0 1600x1000x24`).
 
 ## With first-person footage
 
