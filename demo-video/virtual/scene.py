@@ -614,7 +614,7 @@ def pano(S, out):
     cam.latitude_min, cam.latitude_max = math.radians(PANO_LAT[0]), math.radians(PANO_LAT[1])
     sc.render.resolution_x = int(round((PANO_LON[1] - PANO_LON[0]) * ppd))
     sc.render.resolution_y = int(round((PANO_LAT[1] - PANO_LAT[0]) * ppd))
-    sc.cycles.samples = int(os.environ.get('SAMPLES', 64))
+    sc.cycles.samples = int(os.environ.get('SAMPLES', 48))
     for which in ('room', 'screen'):
         if os.path.exists(os.path.join(out, f'pano-{which}.npy')) and not os.environ.get('FORCE'):
             continue
@@ -776,7 +776,7 @@ def door(S, out):
     sc.render.resolution_percentage = 67
     sc.render.use_border = True; sc.render.use_crop_to_border = False
     sc.render.border_min_x, sc.render.border_max_x, sc.render.border_min_y, sc.render.border_max_y = 0.22, 0.80, 0.0, 0.92
-    sc.cycles.samples = int(os.environ.get('SAMPLES', 20))
+    sc.cycles.samples = int(os.environ.get('SAMPLES', 9))
     n = int((DOOR_OFFER + DOOR_LOOP) * DOOR_FPS)
     for f in range(int(os.environ.get('FIRST', 0)), int(os.environ.get('LAST', n - 1)) + 1):
         if os.path.exists(os.path.join(out, f'courier-{f:04d}.npy')) and not os.environ.get('FORCE'):
@@ -858,7 +858,7 @@ def hand(out):
     light('fill', 'AREA', (-0.6, 0.2, 0.2), 5, (0.5, 0.65, 1.0), 0.8, (math.radians(70), 0, math.radians(-70)))      # the window
     light('screen', 'AREA', (0.1, 0.9, -0.05), 6, (0.45, 1.0, 0.55), 0.6, (math.radians(90), 0, 0))                  # the match
     sc.world.node_tree.nodes['Background'].inputs[0].default_value = (0.06, 0.06, 0.07, 1)
-    sc.cycles.samples = int(os.environ.get('SAMPLES', 32))
+    sc.cycles.samples = int(os.environ.get('SAMPLES', 24))
     sc.render.resolution_x, sc.render.resolution_y = 960, 540
     sc.render.image_settings.file_format = 'PNG'; sc.render.image_settings.color_mode = 'RGBA'
     sc.view_settings.view_transform = 'Standard'
