@@ -105,15 +105,7 @@ pip install bpy opencv-python-headless
 ```
 
 ```bash
-python3 demo-video/virtual/scene.py pano demo-video/.cache/virtual
-```
-
-```bash
-python3 demo-video/virtual/scene.py walk demo-video/.cache/virtual
-```
-
-```bash
-python3 demo-video/virtual/scene.py hand demo-video/.cache/virtual
+python3 demo-video/virtual/scene.py all demo-video/.cache/virtual
 ```
 
 ```bash
@@ -124,17 +116,20 @@ ODDSUP_VO=demo-video/vo-mine python3 demo-video/virtual/world.py render demo-vid
 ODDSUP_VO=demo-video/vo-mine python3 demo-video/build.py --footage demo-video/footage-virtual.json render demo-video/out/oddsup-virtual.mp4
 ```
 
+`scene.py all` is `pano`, `walk`, `door` and `hand` one after the other; each can be run alone, and frames already rendered are kept. `scene.py preview out.png desk` (or `left`, `up`, `turn`, `hall`, `door`) renders one quick view of the set. `world.py render` takes `T0` and `T1` (seconds) to render a part, so that several parts can run at once and be joined with ffmpeg.
+
 | File | What it does |
 | --- | --- |
-| `virtual/scene.py` | The set, in Blender (Cycles): a desk with a monitor, a hallway, a front door, a courier. Boxes, cylinders and spheres only; nothing is imported. |
-| `virtual/match.py` | The match on the monitor: a pitch seen from a gantry, two teams of simple figures, a scoreboard. |
-| `virtual/view.py` | Turns the head: the seated view is rendered once in every direction, as two light passes (the room's lamps, the monitor alone), and re-projected for each frame. Light adds up, so the monitor's picture and its glow on the walls are put in afterwards. |
-| `virtual/world.py` | Assembles the background frame by frame from the narration's anchors: where the head looks, when the hand goes up to the temple, the walk to the door. |
+| `virtual/scene.py` | The set, in Blender (Cycles): a desk with a monitor, a window on a city at dusk, a hallway, a front door, a landing, a courier who holds out a parcel, the wearer's two hands. Built from boxes, cylinders, spheres and a few pictures drawn by the script; nothing is imported. |
+| `virtual/match.py` | The match on the monitor: a pitch seen from a gantry, two teams of jointed figures that run, a keeper who dives, a net that moves, stands, a scoreboard, a slowed replay. |
+| `virtual/view.py` | Turns the head: the seated view is rendered once in every direction, as two light passes (the room's lamps, the monitor alone) and a pass of distances, and re-projected for each frame. Light adds up, so the monitor's picture and its glow on the walls are put in afterwards. Then the look of a camera: focus, light spilling from the lamps, darker corners, grain. |
+| `virtual/world.py` | Assembles the background frame by frame from the narration's anchors: where the head looks, when the hand goes up to the temple, when the phone on the desk lights up, the walk to the door, the courier. |
 
-About an hour on four CPU cores: 17 minutes for the panorama, 17 for the walk, 8 to assemble, 2 for the edit.
+About two and a half hours on four CPU cores: 45 minutes for the panorama, 50 for the walk, 25 for the door and the courier, 6 for the hands, 20 to assemble, 3 for the edit. Everything rendered is kept in `demo-video/.cache/virtual/` (git-ignored), so a change to the narration or to `world.py` only costs the last two steps.
 
 What a viewer should know about this cut:
 
-- **Only the glasses display is a recording.** It is the same simulator capture as in the other cuts. The room, the hand, the courier and the match are computer-generated, and the label on screen says so.
+- **Only the glasses display is a recording.** It is the same simulator capture as in the other cuts. The room, the hands, the courier and the match are computer-generated, and the label on screen says so.
 - **The match is scripted, not simulated from data.** It scores when the story does: Arsenal at 5:40, Paris from the penalty spot in the 65th minute. It shows no broadcast picture, club badge or sponsor.
 - **The penalty is shown as a replay** when the wearer comes back from the door, with a REPLAY tag on the monitor: by then the goal has already been announced by Telegram.
+- **The phone on the desk is part of the set.** Its screen lights up with a blank notification when the bot posts to Telegram in the story. The bot's actual messages are the ones shown in the Telegram panel, as in the other cuts.
