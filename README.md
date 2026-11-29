@@ -2,7 +2,7 @@
 
 **Heads Up: Even Realities Hackathon · Track 02 — Crypto & DeFi (Polymarket), with Telegram in the same flow**
 
-**▶ [Watch the demo video (2:51)](demo-video/oddsup-demo.mp4)** · [how it was made](demo-video/README.md)
+**▶ [Watch the demo video (2:51)](https://res.cloudinary.com/dwpfqqciu/video/upload/v1795975476/oddsup-even-g2-demo.mp4)** · [the same file in this repository](demo-video/oddsup-demo.mp4) · [how it was made](demo-video/README.md)
 
 ![The 2026 Champions League final on the G2 display: bet at 12.5¢, the equalizer, cash out in one tap (real simulator frames, real Polymarket odds)](docs/demo.gif)
 
@@ -287,7 +287,7 @@ Everything in this repository was written during the build week (Nov 23–29, 20
 
 ## Demo video (2:51)
 
-**[Watch the demo video](demo-video/oddsup-demo.mp4)** (1080p, 61 MB). The glasses display in it is a capture of `evenhub-simulator`, laid over a computer-generated first-person scene, and the voice is synthetic. [`demo-video/README.md`](demo-video/README.md) says how every part of it was made.
+**[Watch the demo video](https://res.cloudinary.com/dwpfqqciu/video/upload/v1795975476/oddsup-even-g2-demo.mp4)** (1080p; it plays in the browser). The same file is in this repository, [`demo-video/oddsup-demo.mp4`](demo-video/oddsup-demo.mp4), 61 MB, which GitHub offers as a download. The glasses display in it is a capture of `evenhub-simulator`, laid over a computer-generated first-person scene, and the voice is synthetic. [`demo-video/README.md`](demo-video/README.md) says how every part of it was made.
 
 The story is one evening with the Champions League final, replayed from Polymarket's real minute-by-minute odds (`npm run demo:final`):
 
