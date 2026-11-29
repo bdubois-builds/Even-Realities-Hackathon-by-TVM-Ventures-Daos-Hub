@@ -26,9 +26,9 @@ The 2026 Champions League final replayed from Polymarket's real minute-by-minute
 
 ## Demo video
 
-2:51, 1080p: https://github.com/bdubois-builds/Even-Realities-Hackathon-by-TVM-Ventures-Daos-Hub/blob/main/demo-video/oddsup-demo.mp4
+Watch (2:51, 1080p, plays in the browser): https://res.cloudinary.com/dwpfqqciu/video/upload/v1795975476/oddsup-even-g2-demo.mp4
 
-Direct file: https://github.com/bdubois-builds/Even-Realities-Hackathon-by-TVM-Ventures-Daos-Hub/raw/main/demo-video/oddsup-demo.mp4
+The same file in the repository (GitHub offers it as a download): https://github.com/bdubois-builds/Even-Realities-Hackathon-by-TVM-Ventures-Daos-Hub/blob/main/demo-video/oddsup-demo.mp4
 
 The glasses display is a capture of `evenhub-simulator`; the first-person scene around it is computer-generated and the voice is synthetic. `demo-video/README.md` says how every part was made.
 
@@ -43,7 +43,7 @@ Everything in the repository (Nov 23–29, 2026). Dependencies and what existed 
 ## Checklist before submitting
 
 - [x] `main` has the code (pull request merged)
-- [ ] Check the repository is public
+- [x] Check the repository is public
 - [x] Add the demo video link (≤ 3 min) here and at the top of the README
 - [ ] Name the community that sent you in "How did you hear about this hackathon?"
 - [ ] Optional: attach the `.ehpk` (`VITE_API_BASE=https://your-backend npm run pack`, with the same URL in `app.json` → `permissions.network.whitelist`)
