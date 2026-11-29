@@ -18,7 +18,7 @@ How the demo video is made, so that anyone can check what is on screen.
 Two things the edit does that a viewer should know:
 
 - **Time is cut.** The story covers 62 minutes of the match in about 90 seconds. Inside a shot nothing is sped up; between shots the replay is skipped forward (`POST /v1/demo/skip`, which keeps the paper ledger).
-- **The "door" moment combines two runs.** In `take/` the glasses app stays open, because the display is being captured. The Telegram alert shown at that moment comes from `alert/`, where no glasses client is connected. The card shown on return is the capture from `take/` at the same replay minute, with the same two bets.
+- **The Telegram alert at the door comes from a second run.** In the story the glasses stay on. The display shown on the way to the door and at it is `take/` as recorded: the price moving at the 64th minute, the goal, the new price, the bet in profit. The Telegram message shown beside it afterwards is what the bot sends when no glasses are connected; it comes from `alert/`, the same story replayed without a glasses client. The app never sends both: the narration introduces it with "if I close the app".
 
 ## Build
 
@@ -92,7 +92,7 @@ What the footage cut does that a viewer should know:
 - **Calm stretches, the walk to the door and its unlocking are slowed, to about half speed,** so the pictures last as long as the narration. The taps on the temple and both goals play at normal speed.
 - **Three shots are out of order, and their scoreboard is blurred.** A hand-to-temple shot filmed at the 76th minute is used in the first-bet section (5th minute in the story); another filmed at the 72nd is used for the cash-out (66th); the door shot was filmed at the 72nd and stands for the 65th. In those shots the broadcast's clock and score are blurred on the monitor (`"hide_scoreboard": true`), so the picture does not show a minute or a score that contradicts the display. Everywhere else the monitor is left as filmed.
 - **The 62nd-minute shot stops before the foul.** The clip filmed from the 61st minute goes on to show the foul and the referee giving the penalty; the cut ends it before that, because in the story the second bet is placed while nothing has happened yet.
-- **The return from the door shows the penalty itself.** In the story the wearer learns of the goal from Telegram while away; the picture is what the monitor showed at that minute of the replay.
+- **The return from the door shows the penalty itself.** In the story the wearer has already seen the goal on the glasses while away; the picture is what the monitor showed at that minute of the replay. (The footage cut delivered before the glasses stayed on at the door, `oddsup-v4.mp4`, has the earlier narration, where the app is closed at the doorbell.)
 
 `demo-video/footage/` and `footage.json` are git-ignored: personal footage does not belong in this repository.
 
@@ -131,5 +131,5 @@ What a viewer should know about this cut:
 
 - **Only the glasses display is a recording.** It is the same simulator capture as in the other cuts. The room, the hands, the courier and the match are computer-generated, and the label on screen says so.
 - **The match is scripted, not simulated from data.** It scores when the story does: Arsenal at 5:40, Paris from the penalty spot in the 65th minute. It shows no broadcast picture, club badge or sponsor.
-- **The penalty is shown as a replay** when the wearer comes back from the door, with a REPLAY tag on the monitor: by then the goal has already been announced by Telegram.
+- **The penalty is shown as a replay** when the wearer comes back from the door, with a REPLAY tag on the monitor: by then the glasses have already shown the goal.
 - **The phone on the desk is part of the set.** Its screen lights up with a blank notification when the bot posts to Telegram in the story. The bot's actual messages are the ones shown in the Telegram panel, as in the other cuts.

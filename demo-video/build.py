@@ -354,20 +354,23 @@ def build_timeline():
     hint(te - 0.25, 'tap', 'confirm')
     play(te + 0.1, 45, 47)
 
-    # ---- 5. the door: app closed, Telegram takes over
+    # ---- 5. the door: the display comes along, and shows the equaliser as it was recorded
     t = cur - 0.3
     chapter_ev.append((t, "65′", 'At the door'))
     anchor['door'] = t
     play(t - 0.1, 48, 49)
     t = say('10a')
-    show(at('10a', 'I close', 0.3), -1)
+    anchor['up'] = at('10a', 'I get up')          # out of the chair
     t = say('10b', 0.45)
-    layout_ev.append((t + 0.4, 'side'))
+    play(at('10b', 'I can still'), 50, 51)        # 64': the price still moves on the way
     t = say('11a')
     anchor['goal'] = t
+    play(t - 0.1, 52, 61)                         # GOAL PSG 1-1, then the new price and the bet in profit
+    t = say('11b', 0.6)
+    t = say('11c', 0.9)                           # what the bot sends instead when no glasses are connected (the second run)
+    layout_ev.append((t - 0.2, 'side'))
     panel_ev.append((t - 0.1, 'tg-alert'))
-    t = say('11b', 0.9)
-    high(at('11b', 'with both'), mark['11b'][1] + 0.8, 'alert-bets')
+    high(at('11c', 'the same alert'), mark['11c'][1] + 0.8, 'alert-bets')
 
     # ---- 6. back: cash out, share
     t = cur - 0.4
@@ -376,7 +379,7 @@ def build_timeline():
     panel_ev.append((t - 0.15, None))
     layout_ev.append((t, 'center'))
     t = say('12a')
-    play(at('12a', 'One tap', 0.5), 63, 64)
+    play(at('12a', 'nothing'), 62, 64)
     t = say('12b', 0.45)
     high(t + 0.6, mark['12b'][1] + 0.2, 'up')
     t = say('12c', 0.7)

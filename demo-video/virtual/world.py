@@ -6,7 +6,7 @@
 
 The timing comes from the narration (build.py's anchors), so the picture follows a rewritten or re-recorded voice:
 the match on the monitor scores when the story says so, the head goes back on Arsenal's goal, the walk to the door
-starts when the app is closed. Run with the same ODDSUP_VO as the final render.
+starts when the narration gets up. Run with the same ODDSUP_VO as the final render.
 """
 import math, os, subprocess, sys
 import numpy as np
@@ -98,10 +98,9 @@ class World:
         self.t_burst = hud[23]                                          # the glasses say GOAL
         self.t_goal = self.t_burst - 0.9                                # the television shows it a moment earlier
         self.t_door = a['door']
-        self.t_off = [t for t, i in build.hud_ev if i == -1 and t > a['later']][0]     # the app is closed
+        self.t_up = a['up']                                              # getting up: the display stays on
         self.t_back = a['back'] - 0.3
         self.t_end = a['proof'] + 0.3
-        self.t_up = self.t_off + 0.25                                    # getting up
         self.match = Match(self.t_goal, a['later'], self.t_up, self.t_back, self.t_end)
         self.pano = view.Pano(CACHE)
         have = lambda prefix: sorted(f for f in os.listdir(CACHE) if f.startswith(prefix) and f.endswith('.npy'))
@@ -117,7 +116,7 @@ class World:
         self.messages = [t for t, name in build.panel_ev if name and name != 'tg-alert']       # the phone lights up when Telegram speaks
         self.t_fist = a['goal'] + 0.2                                    # the news of the equaliser, in front of the door
         # every touch of the temple: (when the finger lands, how long it stays, what it does there)
-        self.touches = [(a['open'] - 0.12, 0.14, 'tap'), (self.t_off - 0.3, 0.14, 'tap'), (hud[63] - (build.FT[1] - build.FT[0]) - 0.1, 0.14, 'tap')]
+        self.touches = [(a['open'] - 0.12, 0.14, 'tap')]
         for t0, t1, kind, label in build.hints:
             self.touches.append((t0 + 0.22, (t1 - t0 - 0.35) if kind == 'hold' else (0.42 if kind == 'swipe' else 0.14), kind))
         self.touches = [c for c in self.touches if not (self.t_up - 1.0 <= c[0] < self.t_back + 0.4)]
@@ -145,7 +144,7 @@ class World:
                 pitch -= 0.5 * math.exp(-d * 9) * math.cos(d * 30); roll += 0.35 * math.exp(-d * 9) * math.cos(d * 30)
         k = bump(t, self.t_door + 0.7, 0.55, 0.5, 0.6)                  # the doorbell: a look towards the hallway
         yaw += 34 * k; focus += 0.9 * k
-        k = ease((t - self.t_off + 0.5) / 0.75) if t < self.t_up else 0  # and round to it as the app closes
+        k = ease((t - self.t_up + 0.75) / 0.75) if t < self.t_up else 0  # and round to it, getting up
         yaw += 52 * k; focus += 1.4 * k
         if t >= self.t_back - BACK:                                     # back in the chair, eyes on the replay
             k = 1 - ease((t - self.t_back) / 1.2)
@@ -220,8 +219,7 @@ class World:
         f = (t - self.t_fist) * HAND_FPS
         if 0 <= f <= geom.HAND_FIST - 1:                                    # Paris have equalised: a fist goes up
             fist = self.films.layer('fist', [round(f)], gain=1.5, soft=1.6)       # frame for frame: blended, a shaking fist doubles
-            if fist is not None:
-                fist = np.ascontiguousarray(fist[:, ::-1])                  # on the left: the Telegram panel is on the right
+            if fist is not None:                                            # on the right: the display is on the left
                 fist[..., :3] *= np.float32([1.12, 1.0, 0.86])              # the hallway's light is warmer than the desk's
             over.append(fist)
         exposure = 1.0 - 0.43 * ease((u - 0.6) / 2.2)                       # the hallway is brighter than the room: the eye closes down
@@ -245,7 +243,7 @@ class World:
 def main():
     cmd, out = sys.argv[1], sys.argv[2]
     w = World()
-    print('goal on tv %.1f  display off %.1f  up %.1f  back %.1f  end %.1f  walk %.1f s  fist %.1f' % (w.t_goal, w.t_off, w.t_up, w.t_back, w.t_end, w.walk_len, w.t_fist))
+    print('goal on tv %.1f  up %.2f  back %.2f  end %.2f  walk %.1f s  fist %.1f' % (w.t_goal, w.t_up, w.t_back, w.t_end, w.walk_len, w.t_fist))
     if cmd == 'stills':
         from PIL import Image
         ts = [float(x) for x in sys.argv[3:]]
