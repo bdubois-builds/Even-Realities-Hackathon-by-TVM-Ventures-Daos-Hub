@@ -123,6 +123,8 @@ export interface CardPosition {
   outcomeLabel: string
   stake: number
   shares: number
+  /** Shares of each open bet, oldest first: a sale closes them one by one (see `saleValue`). */
+  lots?: number[]
   /** Stake-weighted average entry price (0..1). */
   avgPrice: number
   bets: number

@@ -2,6 +2,8 @@
 
 **Heads Up: Even Realities Hackathon · Track 02 — Crypto & DeFi (Polymarket), with Telegram in the same flow**
 
+**▶ [Watch the demo video (2:51)](demo-video/oddsup-demo.mp4)** · [how it was made](demo-video/README.md)
+
 ![The 2026 Champions League final on the G2 display: bet at 12.5¢, the equalizer, cash out in one tap (real simulator frames, real Polymarket odds)](docs/demo.gif)
 
 OddsUp puts the one prediction market you care about on your Even G2 glasses, at a glance: live odds, the score, and how your paper bet is doing.
@@ -56,7 +58,7 @@ This replays **Paris Saint-Germain vs Arsenal (30 May 2026)** from Polymarket's 
 
 The 90-minute market really did resolve as a draw on Polymarket (PSG won on penalties), which is why the confirm screen says *to win in 90'* and why the trophy is a separate market.
 
-To start at a specific moment, set `DEMO_START_MIN` (minutes after kickoff): 84 is just before the equalizer, and 170 is the penalty shootout. `REPLAY_SPEED` accelerates the replay. **⟲ Restart replay** on the phone companion jumps back to that minute with an empty paper ledger and keeps the device session and Telegram link, for retakes when filming. With `DEMO_START_MIN=84`, a linked user who closes the app gets the *Goal PSG 1–1* alert on Telegram about 3 minutes later.
+To start at a specific moment, set `DEMO_START_MIN` (minutes after kickoff): 84 is just before the equalizer, and 170 is the penalty shootout. `REPLAY_SPEED` accelerates the replay. **⟲ Restart replay** on the phone companion jumps back to that minute with an empty paper ledger and keeps the device session and Telegram link, for retakes when filming. **⏩ 62'** and **⏩ Shootout** jump forward instead and keep the paper ledger, so a bet placed at kickoff is still open later in the match (a bet on a market decided in between settles at once). With `DEMO_START_MIN=84`, a linked user who closes the app gets the *Goal PSG 1–1* alert on Telegram about 3 minutes later.
 
 The odds are real minute-by-minute data. Polymarket keeps no live-score history, so the match clock comes from [`fixtures/final/timeline.json`](fixtures/final/timeline.json). The goal minutes and shootout result come from match reports (Havertz 6', Dembélé pen 65', PSG win 4–3 on penalties). The half-time, full-time and extra-time boundaries are estimated from the odds. Edit the file and run `npm run fixtures:final` to adjust. Soccer support also works in live mode, because Polymarket's per-result Yes/No legs are combined into one **PSG · Draw · Arsenal** card (`combinedMoneyline`). `npm run e2e:final` checks the three segments in the simulator.
 
@@ -251,12 +253,12 @@ npm run check
 npm run e2e
 ```
 
-`npm run check` runs lint, typecheck, 150 unit/integration tests and the 22 rule checks. `npm run e2e` runs 17 flows in `evenhub-simulator` and saves screenshots to `docs/screenshots/`.
+`npm run check` runs lint, typecheck, 151 unit/integration tests and the 22 rule checks. `npm run e2e` runs 17 flows in `evenhub-simulator` and saves screenshots to `docs/screenshots/`.
 
 | Suite | Result | Covers |
 |---|---|---|
 | ESLint + `tsc --noEmit` (strict) | ✅ clean | whole repo |
-| Vitest | ✅ 150/150 | rules brain, ranking tiers and determinism, guardrails, prices that add up to the payout shown, titles that fit the firmware font and say what the market says, every page within G2 limits (≤12 containers, one capture container, no scrollbars, text widths), PNG encoding, live-hub throttle, meaningful change and determinism over the real replay, Display foreground gating and latest-wins, gesture mapping (protobuf zero values), voice WAV, VAD and 10 s cap, full HTTP API incl. no transcript in logs, cash-out and settlement (won / lost / void), Telegram pairing/alerts/mute/share/watch-party buttons/leaderboard against a fake Bot API, soccer 1X2 cards |
+| Vitest | ✅ 151/151 | rules brain, ranking tiers and determinism, guardrails, prices that add up to the payout shown, titles that fit the firmware font and say what the market says, every page within G2 limits (≤12 containers, one capture container, no scrollbars, text widths), PNG encoding, live-hub throttle, meaningful change and determinism over the real replay, Display foreground gating and latest-wins, gesture mapping (protobuf zero values), voice WAV, VAD and 10 s cap, full HTTP API incl. no transcript in logs, cash-out and settlement (won / lost / void), Telegram pairing/alerts/mute/share/watch-party buttons/leaderboard against a fake Bot API, soccer 1X2 cards |
 | …of which the **controller under timing** | ✅ 15 | the real controller and display driven with simulated BLE and network latency: a tap cannot confirm a screen that is not drawn yet, quotes are single-flight, the mic always ends off (quick release, background, firmware menu), FOREGROUND_EXIT stops everything, ENTER redraws once, a bet settled while away is that redraw, live prices redraw ≤ 1/s |
 | …of which **review regressions** | ✅ 17 | every defect found in the pre-submission review, pinned (malformed request, claimed account id, bad input, share/bet/side parsing, team-name ties, threshold rounding, month names, settlement from resolution) |
 | `npm run check:rules` | ✅ 22/22 | no order endpoints or signing; Telegram token and Bot API server-side only, no message contents stored, no token in errors; client talks only to the backend; no keys in `dist/`; no Google sign-in; no audio on disk or transcript logs; foreground pause/refresh; explicit-tap confirm for bets **and cash-outs**, on a drawn screen; PAPER on every bet screen; no financial-advice wording; ≤1/s live updates; valid `app.json`; contextual menu |
@@ -283,18 +285,20 @@ Note: the live Sports WebSocket payload is keyed by `gameId` with `homeTeam`/`aw
 
 Everything in this repository was written during the build week (Nov 23–29, 2026). Pre-existing open-source dependencies: `@evenrealities/even_hub_sdk`, `@evenrealities/pretext` (firmware font metrics), `@evenrealities/evenhub-simulator`, `@evenrealities/evenhub-cli`, `ws`, `https-proxy-agent`, `undici`, Vite, TypeScript, Vitest, ESLint and tsx. The raster engine, font, icons, PNG encoder, ranking, brain, guardrails and live hub are original code.
 
-## Demo video script (≤ 3 min)
+## Demo video (2:51)
 
-The story is one evening with the Champions League final (`DEMO_START_MIN=84 npm run demo:final`); the glasses view is the simulator, shown next to first-person footage.
+**[Watch the demo video](demo-video/oddsup-demo.mp4)** (1080p, 61 MB). The glasses display in it is a capture of `evenhub-simulator`, laid over a computer-generated first-person scene, and the voice is synthetic. [`demo-video/README.md`](demo-video/README.md) says how every part of it was made.
 
-1. **0:00** On the couch, the final on TV, Arsenal up 0–1. A tap on the temple: OddsUp opens straight on **PSG vs Arsenal** (*62' · 0–1*, PSG **13%**). No menu, no search.
-2. **0:15** *"Bet ten on PSG"* → PAPER confirm (*PSG to win in 90'*, 12.5¢, pays $80.00) → one tap. The card now ends with *You $0.00* and its tap reads **Cash out**. Swipe ▼ on the receipt: shared to the watch party.
-3. **0:40** In Telegram a friend taps **Arsenal · $10** under the card. On the glasses: *"@gooner: $10 on Arsenal"*.
-4. **0:55** The doorbell. Double tap, the app closes, the glasses go dark: nothing draws in the background.
-5. **1:10** On the phone, Telegram: **⚽ Goal PSG 1–1** with the card and *Your paper: $10 on PSG at 12.5¢*.
-6. **1:30** Back on the couch, one tap: one redraw, *66' · 1–1 · You ▲$11.20*. Tap → *Cash out PSG? +$11.20* → tap → **Cashed out**. Swipe ▼: the watch party sees it.
-7. **2:05** The same flow full-screen in the simulator, plus *"what's live"*, *"show my portfolio"*, the cool-down guardrail and the phone companion (ledger, guardrails, Telegram card).
-8. **2:35** The shootout on the trophy market: **FINAL · 1–1 (4–3 pens)**, then **Paper bet won**.
+The story is one evening with the Champions League final, replayed from Polymarket's real minute-by-minute odds (`npm run demo:final`):
+
+1. **0:00** The problem: checking a position on the phone means twenty seconds with your eyes off the game.
+2. **0:15** A tap on the temple: OddsUp opens straight on **PSG vs Arsenal**. Five minutes in, PSG are at 40%. Hold and say *"bet ten on PSG"* → a PAPER confirm screen (39.5¢) → one tap. A swipe shares it to the watch party on Telegram.
+3. **0:54** Arsenal score, and the goal shows on the glasses. In Telegram a friend backs Arsenal with one button under the card; the line appears on the glasses. PSG 25%, *You ▼$3.67*.
+4. **1:11** 62nd minute, PSG 13%. **Bet more**: $10 at 12.5¢.
+5. **1:24** The doorbell. The app stays open on the way to the door: the price still moves, then **GOAL PSG 1–1** shows at the door, PSG 21%, the bet in profit. Had the app been closed, the same alert would have gone to Telegram.
+6. **1:48** Back at the desk: *66' · 1–1 · You ▲$7.91*. Tap → the cash-out screen → tap: **+$7.91**. A swipe, and the watch party sees it.
+7. **2:09** How it was recorded, what else the voice can ask for, the tests and rule checks, the safety rules.
+8. **2:33** How the final ended: a draw after ninety minutes, so holding the bet would have lost it.
 
 ## Feature requests for the APIs we used
 

@@ -7,3 +7,10 @@ data/
 .env.local
 *.log
 e2e/.out/
+demo-video/vo/
+demo-video/vo-*/
+demo-video/out/
+demo-video/.cache/
+demo-video/footage/
+demo-video/footage.json
+__pycache__/

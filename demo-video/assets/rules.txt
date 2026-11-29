@@ -1,0 +1,24 @@
+✔ No order endpoints, signing or trading SDKs (paper only)
+✔ Polymarket HTTP helper refuses /order paths and unknown hosts
+✔ Client calls only the OddsUp backend (no provider hosts in the WebView)
+✔ Built bundle contains no API keys or provider endpoints
+✔ .env files are git-ignored
+✔ Telegram bot token and Bot API stay server-side (not in client or dist)
+✔ Telegram stores only ids and preferences (no message contents)
+✔ Telegram errors never include the bot token
+✔ No Google sign-in (device session instead)
+✔ Voice: no audio on disk, no transcript logging or storage
+✔ Foreground exit pauses all draws; enter refreshes once; no background alerts
+✔ Guardrail defaults: daily cap, max stake, cool-down, quote TTL
+✔ Only an explicit tap confirms a bet
+✔ Every bet screen shows PAPER
+✔ Voice bets land on the confirm screen (never auto-placed)
+✔ Cash-out also takes an explicit tap on a screen that has been drawn
+✔ Server checks the tap for bets and cash-outs
+✔ No financial-advice wording in UI copy
+✔ Live updates throttled to ≤ 1/s per market, ≥1 pt moves
+✔ app.json valid for evenhub pack (backend-only whitelist, mic permission)
+✔ Firmware contextual menu registered (Ask, Now, Live, Signals, Topics, Portfolio)
+✔ Menu labels ≤ 32 UTF-8 bytes
+
+22/22 rule checks passed

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { cents } from '../src/shared/format'
-import { checkBet, checkConfirm, dayKey, DEFAULT_GUARDRAILS as S, paperFill } from '../src/shared/guardrails'
+import { checkBet, checkConfirm, dayKey, DEFAULT_GUARDRAILS as S, paperFill, saleValue } from '../src/shared/guardrails'
 import { IMG_W, quoteScene } from '../src/shared/render/scenes'
 
 const base = { stake: 10, now: 1_000_000, spentToday: 0, lastBetAt: null, marketOpen: true, settings: S }
@@ -49,6 +49,13 @@ describe('paper guardrails', () => {
       const shown = Number(cents(price).replace('¢', '')) / 100
       expect(Math.abs(10 / shown - paperFill(10, price).payout)).toBeLessThan(0.01)
     }
+  })
+  it('closes a position bet by bet, to the nearest cent', () => {
+    expect(saleValue([80], 0.265)).toBe(21.2)
+    expect(saleValue([25.31], 0.395)).toBe(10) // just bought: worth what was paid, not $9.99
+    // $10 at 39.5¢ and $10 at 12.5¢, sold at 26.5¢: $6.71 + $21.20.
+    expect(saleValue([25.31, 80], 0.265)).toBe(27.91)
+    expect(saleValue([], 0.5)).toBe(0)
   })
   it('the price pill grows with its label instead of clipping it', () => {
     const lit = (price: number) => {

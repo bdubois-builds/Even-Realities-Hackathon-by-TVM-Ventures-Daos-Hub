@@ -1,0 +1,37 @@
+[
+ {
+  "method": "sendMessage",
+  "chatId": "777001",
+  "text": "✅ Glasses linked to OddsUp.\n\n• When your glasses app is off, goals, big swings and results on your markets land here.\n• Swipe ▼ on a paper bet receipt (or say \"share it\") to post it to your watch party. Set one with /watchparty in a group.\n\nPaper trading only."
+ },
+ {
+  "method": "sendMessage",
+  "chatId": "-100555",
+  "text": "🟢 Watch party set. Paper bets @ben share from the glasses will post here. Anyone can back a side with the buttons under a card; /leaderboard ranks the party."
+ },
+ {
+  "method": "sendPhoto",
+  "chatId": "-100555",
+  "text": "🟢 @ben placed a PAPER bet from their Even G2 glasses:\n$10 on PSG at 39.5¢ — pays $25.31 if right\nPSG vs Arsenal · 5' · 0–0\n(Paper trading — not real money)"
+ },
+ {
+  "method": "answerCallbackQuery",
+  "chatId": "",
+  "text": "PAPER bet placed: $10 on Arsenal at 31.5¢"
+ },
+ {
+  "method": "sendMessage",
+  "chatId": "-100555",
+  "text": "🎯 @gooner: PAPER $10 on Arsenal at 31.5¢ · against @ben"
+ },
+ {
+  "method": "sendPhoto",
+  "chatId": "-100555",
+  "text": "🟢 @ben cashed out a PAPER bet from their Even G2 glasses:\n$20 on PSG at 19¢ → $27.91 (+$7.91)\nPSG vs Arsenal · 66' · 1–1\n(Paper trading — not real money)"
+ },
+ {
+  "method": "sendMessage",
+  "chatId": "-100555",
+  "text": "🏆 Watch party · paper P/L\n🥇 @ben  +$7.91\n🥈 @gooner  -$0.95 · 1 open\n(Paper trading — not real money)"
+ }
+]

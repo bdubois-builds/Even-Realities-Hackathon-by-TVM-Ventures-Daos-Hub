@@ -1,0 +1,7 @@
+{
+  "lens": [70, 176, 740],
+  "label": "Glasses display: Even Hub simulator capture, overlaid on a computer-generated scene",
+  "clips": [
+    {"at": "title", "offset": 0, "file": "footage/virtual/bg.mp4", "in": 0, "speed": 1, "dim": 0.92}
+  ]
+}

@@ -22,11 +22,19 @@ Polymarket users who follow live sports and fast markets, and the friends they w
 
 ## What the demo shows
 
-The 2026 Champions League final replayed from Polymarket's real minute-by-minute odds: PSG are losing at 62', a $10 paper bet at 12.5¢, Dembélé's penalty, the market reprices, cash out at +$11.20 in one tap, shared to the group. Then the shootout on the trophy market, the final whistle, *Paper bet won*.
+The 2026 Champions League final replayed from Polymarket's real minute-by-minute odds. Five minutes in, a $10 paper bet on PSG by voice, at 39.5¢, shared to the watch party on Telegram. Arsenal score; a friend backs Arsenal from the chat and it shows on the glasses. At 62', PSG at 13%: $10 more, at 12.5¢. The doorbell rings, the glasses stay on, and the equaliser shows on the display at the door, far from the screen. Back at the desk, one cash-out closes both bets: +$7.91. The final ended in a draw after ninety minutes: holding would have lost it all.
+
+## Demo video
+
+2:51, 1080p: https://github.com/bdubois-builds/Even-Realities-Hackathon-by-TVM-Ventures-Daos-Hub/blob/main/demo-video/oddsup-demo.mp4
+
+Direct file: https://github.com/bdubois-builds/Even-Realities-Hackathon-by-TVM-Ventures-Daos-Hub/raw/main/demo-video/oddsup-demo.mp4
+
+The glasses display is a capture of `evenhub-simulator`; the first-person scene around it is computer-generated and the voice is synthetic. `demo-video/README.md` says how every part was made.
 
 ## Why it is safe
 
-Paper trading only: no order endpoints, no keys, no funds. Every bet and every cash-out needs an explicit tap on a screen that has actually been drawn. Daily cap, cool-down, single-use quotes. No audio on disk, no transcripts in logs, no secrets in the client. 150 tests, 22 automated rule checks and 20 simulator flows enforce this.
+Paper trading only: no order endpoints, no keys, no funds. Every bet and every cash-out needs an explicit tap on a screen that has actually been drawn. Daily cap, cool-down, single-use quotes. No audio on disk, no transcripts in logs, no secrets in the client. 151 tests, 22 automated rule checks and 20 simulator flows enforce this.
 
 ## Built during the hackathon
 
@@ -36,6 +44,6 @@ Everything in the repository (Nov 23–29, 2026). Dependencies and what existed 
 
 - [x] `main` has the code (pull request merged)
 - [ ] Check the repository is public
-- [ ] Add the demo video link (≤ 3 min) here and at the top of the README
+- [x] Add the demo video link (≤ 3 min) here and at the top of the README
 - [ ] Name the community that sent you in "How did you hear about this hackathon?"
 - [ ] Optional: attach the `.ehpk` (`VITE_API_BASE=https://your-backend npm run pack`, with the same URL in `app.json` → `permissions.network.whitelist`)

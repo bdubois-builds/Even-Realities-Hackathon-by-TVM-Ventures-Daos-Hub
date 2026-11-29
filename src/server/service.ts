@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { buildCard, favoriteIndex, teamAt } from '../shared/cards'
-import { checkBet, checkConfirm, checkStake, dayKey, DEFAULT_GUARDRAILS, paperFill } from '../shared/guardrails'
+import { checkBet, checkConfirm, checkStake, dayKey, DEFAULT_GUARDRAILS, paperFill, saleValue } from '../shared/guardrails'
 import { describeIntent } from '../shared/intents'
 import { HISTORY_WINDOW_MS, rankMarkets, rankSignals, type HistoryItem, type UserSignals } from '../shared/ranking'
 import { isTopic } from '../shared/topics'
@@ -226,9 +226,10 @@ export class Service {
     if (!rows.length || !this.isOpen(m)) return null
     const by = new Map<number, CardPosition>()
     for (const r of rows) {
-      const p = by.get(r.outcome_index) ?? { outcomeIndex: r.outcome_index, outcomeLabel: r.outcome_label, stake: 0, shares: 0, avgPrice: 0, bets: 0 }
+      const p = by.get(r.outcome_index) ?? { outcomeIndex: r.outcome_index, outcomeLabel: r.outcome_label, stake: 0, shares: 0, lots: [], avgPrice: 0, bets: 0 }
       p.stake = round2(p.stake + r.stake)
       p.shares = round2(p.shares + r.shares)
+      p.lots!.push(r.shares)
       p.bets++
       by.set(r.outcome_index, p)
     }
@@ -452,7 +453,7 @@ export class Service {
     const price = m.outcomes[idx]!.price
     const stake = round2(rows.reduce((a, r) => a + r.stake, 0))
     const shares = round2(rows.reduce((a, r) => a + r.shares, 0))
-    const value = round2(rows.reduce((a, r) => a + sellValue(r.shares, price), 0))
+    const value = saleValue(rows.map((r) => r.shares), price)
     const id = randomUUID()
     const expiresAt = now + s.guardrails.quoteTtlSec * 1000
     this.db
@@ -497,7 +498,7 @@ export class Service {
     this.db.prepare('UPDATE quotes SET used = 1 WHERE id = ?').run(q.id)
     let value = 0
     for (const r of open) {
-      const v = sellValue(r.shares, price)
+      const v = saleValue([r.shares], price)
       value += v
       this.db.prepare("UPDATE paper_bets SET status = 'sold', closed_at = ?, close_price = ?, close_value = ? WHERE id = ? AND status = 'open'").run(now, price, v, r.id)
     }
@@ -584,7 +585,7 @@ export class Service {
     let status: PaperBet['status'] = r.status as PaperBet['status']
     if (status === 'open' && m && (m.ended || m.closed) && (price >= 0.99 || price <= 0.01)) status = price >= 0.99 ? 'won' : 'lost'
     const value =
-      status === 'sold' ? (r.close_value ?? 0) : status === 'won' ? r.shares : status === 'lost' ? 0 : status === 'void' ? (r.close_value ?? r.stake) : Math.round(r.shares * price * 100) / 100
+      status === 'sold' ? (r.close_value ?? 0) : status === 'won' ? r.shares : status === 'lost' ? 0 : status === 'void' ? (r.close_value ?? r.stake) : saleValue([r.shares], price)
     return {
       id: r.id,
       marketId: r.market_id,
@@ -659,11 +660,6 @@ interface BetRow {
   closed_at?: number | null
   close_price?: number | null
   close_value?: number | null
-}
-
-/** Paper dollars for selling `shares` at `price`, rounded down to the cent. */
-function sellValue(shares: number, price: number): number {
-  return Math.floor(shares * Math.min(0.999, Math.max(0.001, price)) * 100 + 1e-6) / 100
 }
 
 function round2(v: number): number {

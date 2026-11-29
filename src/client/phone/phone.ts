@@ -15,6 +15,11 @@ const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 
 const VOICE_TESTS = ['bet ten on the Bucks', 'put 25 on the Raptors', "what's live", 'odds on bitcoin', 'show my portfolio']
 const VOICE_TESTS_FINAL = ['bet ten on PSG', 'share it', 'cash out', "what's live", 'show my portfolio']
+/** Moments of the final worth jumping to, in minutes after kickoff (62' is just before the equalizer). */
+const SKIPS_FINAL = [
+  { label: "62'", minute: 84 },
+  { label: 'Shootout', minute: 166 },
+]
 
 export class PhoneUi {
   private root: HTMLElement
@@ -111,6 +116,7 @@ export class PhoneUi {
           <span class="pill paper">Paper only</span>
           <span class="pill live">${demo ? `Demo replay${this.health?.scenario === 'nolive' ? ' · no live' : ''}` : 'Live Polymarket'}</span>
           ${demo ? '<button class="pill retake" id="retake" title="Back to the start minute with an empty paper ledger. Your Telegram link stays.">⟲ Restart replay</button>' : ''}
+          ${demo && this.health?.scenario === 'final' ? SKIPS_FINAL.map((s) => `<button class="pill retake" data-skip="${s.minute}" title="Jump the replay forward to ${esc(s.label)}. Your paper bets stay.">⏩ ${esc(s.label)}</button>`).join('') : ''}
         </div>
       </header>
       <section class="glasses" aria-label="What your glasses show">
@@ -192,6 +198,16 @@ export class PhoneUi {
         this.toast('Backend unreachable')
       }
     })
+    this.root.querySelectorAll<HTMLButtonElement>('[data-skip]').forEach((b) =>
+      b.addEventListener('click', async () => {
+        try {
+          await this.api.demoSkip(Number(b.dataset.skip))
+          location.reload() // the glasses reopen on the launch card, later in the match, with the same paper bets
+        } catch {
+          this.toast('The replay is already past that minute')
+        }
+      }),
+    )
     this.root.querySelectorAll<HTMLButtonElement>('[data-vt]').forEach((b) =>
       b.addEventListener('click', async () => {
         const phrase = b.dataset.vt!
